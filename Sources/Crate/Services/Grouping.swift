@@ -16,7 +16,8 @@ enum Grouper {
             guard var members = buckets[k] else { return nil }
             members.sort { quality($0) > quality($1) }
             let b = members[0]
-            return WorkGroup(id: k, kind: b.kind, title: displayTitle(b), subtitle: subtitle(b, copies: members.count),
+            let title = k.hasPrefix("run|") ? runTitle(b) : displayTitle(b)
+            return WorkGroup(id: k, kind: b.kind, title: title, subtitle: subtitle(b, copies: members.count),
                              year: b.year, members: members)
         }
     }
@@ -31,7 +32,10 @@ enum Grouper {
             return "live|\(normalize(d.creator))|\(day.isEmpty ? d.id : day)"
         case .texts:
             // Magazine issues share a title once numbers and dates are taken out.
-            let run = normalize(d.title.replacingOccurrences(
+            // Issue titles often carry a theme after a dash or colon ("… Number 01 - Computer Graphics"): drop it.
+            let head = d.title.components(separatedBy: CharacterSet(charactersIn: ":–—")).first ?? d.title
+            let base = head.components(separatedBy: " - ").first ?? head
+            let run = normalize(base.replacingOccurrences(
                 of: "(?i)\\b(no\\.?|issue|vol\\.?|volume|number|#)\\s*\\d+|\\b\\d{1,4}\\b|\\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b",
                 with: " ", options: .regularExpression))
             let isPeriodical = d.collections.contains { $0.lowercased().contains("magazine") || $0.lowercased().contains("periodical") || $0.lowercased().contains("newsletter") }
@@ -66,6 +70,18 @@ enum Grouper {
         default: break
         }
         return q
+    }
+
+    /// "BYTE Magazine Volume 08 Number 05 - Programming" → "BYTE Magazine"
+    static func runTitle(_ d: Doc) -> String {
+        let head = d.title.components(separatedBy: CharacterSet(charactersIn: ":–—")).first ?? d.title
+        let base = head.components(separatedBy: " - ").first ?? head
+        let t = base.replacingOccurrences(
+            of: "(?i)\\b(no\\.?|issue|vol\\.?|volume|number|#)\\s*\\d+|\\b\\d{1,4}\\b|\\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b|[,()\\[\\]]",
+            with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? d.title : t
     }
 
     static func displayTitle(_ d: Doc) -> String {
@@ -133,6 +149,10 @@ enum Ranker {
             if !d.snippets.isEmpty { g.score += 0.2; why.append("Found inside the text") }
             if core.split(separator: " ").count >= 2 && lowerText.replacingOccurrences(of: "[^a-z0-9]+", with: " ", options: .regularExpression).contains(core) {
                 g.score += 0.35; why.insert("Exact match for “\(core)”", at: 0)
+            }
+            if plan.wantsPeriodical && g.kind == .texts {
+                if g.id.hasPrefix("run|") { g.score += 0.4; why.insert("Magazine run · \(g.copies) issues", at: 0) }
+                else { g.score -= 0.1 }
             }
             if g.copies > 1 { why.append("\(g.copies) uploads grouped; showing the best copy") }
             if popularity > 0.6 { why.append("Widely downloaded") }

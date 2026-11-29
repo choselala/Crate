@@ -82,6 +82,7 @@ struct ResultsView: View {
 /// The featured best match: artwork-backed, glassy, with the main actions one click away.
 struct HeroView: View {
     @Environment(Library.self) private var library
+    @Environment(\.openWindow) private var openWindow
     @Environment(Downloader.self) private var downloader
     let group: WorkGroup
     let select: () -> Void
@@ -125,6 +126,12 @@ struct HeroView: View {
 
     @ViewBuilder
     private func actions(_ d: Doc) -> some View {
+                        if group.kind == .texts {
+                            Button { openWindow(id: "reader", value: ReaderTarget(identifier: d.id, title: d.title)) } label: {
+                                Label("Read", systemImage: "book").padding(.horizontal, 6)
+                            }
+                            .buttonStyle(.borderedProminent).tint(Theme.accent)
+                        }
                         Button { Archive.open(d, from: "hero") } label: {
                             Label("Open on archive.org", systemImage: "safari").padding(.horizontal, 6)
                         }
@@ -140,7 +147,9 @@ struct HeroView: View {
 
     private var eyebrow: String {
         var parts = ["BEST MATCH", group.kind.title.uppercased()]
-        if group.copies > 1 { parts.append("\(group.copies) \(group.kind == .liveAudio ? "SOURCES" : "COPIES") GROUPED") }
+        if group.copies > 1 {
+            parts.append(group.kind == .liveAudio ? "\(group.copies) SOURCES" : group.kind == .texts ? "\(group.copies) ISSUES" : "\(group.copies) COPIES GROUPED")
+        }
         return parts.joined(separator: " · ")
     }
 }

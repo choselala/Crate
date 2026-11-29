@@ -12,6 +12,11 @@ struct SearchPlan: Hashable, Sendable {
     var fullText = false
     var phrase: String = ""
     var source: String = "rules"   // "Apple Intelligence" or "rules"
+    /// The request names a magazine, zine or issue: magazine runs should come first.
+    var wantsPeriodical: Bool {
+        phrase.lowercased().range(of: "\\b(magazines?|zines?|issues?|periodicals?|newsletters?|journals?|quarterly|monthly)\\b",
+                                  options: .regularExpression) != nil
+    }
 
     enum Token: Hashable, Identifiable {
         case kind(MediaKind), keyword(String), creator(String), years, soundboard, fullText

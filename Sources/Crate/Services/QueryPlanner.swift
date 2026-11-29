@@ -61,6 +61,7 @@ struct QueryPlanner {
             if p.keywords.isEmpty && p.creators.isEmpty { return rules }
             if p.kinds.isEmpty { p.kinds = rules.kinds }
             p.fullText = draft.searchInsideText && (p.kinds.isEmpty || p.kinds.contains(.texts))
+                && (!p.wantsPeriodical || text.contains("\""))
             return p
         } catch {
             return rules

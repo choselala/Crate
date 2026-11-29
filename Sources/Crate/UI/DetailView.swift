@@ -5,6 +5,7 @@ struct DetailView: View {
     @Environment(SearchEngine.self) private var engine
     @Environment(Library.self) private var library
     @Environment(Downloader.self) private var downloader
+    @Environment(\.openWindow) private var openWindow
     let group: WorkGroup
 
     @State private var chosen: Doc.ID?
@@ -19,7 +20,9 @@ struct DetailView: View {
             VStack(alignment: .leading, spacing: 20) {
                 header
                 if !group.why.isEmpty || !doc.snippets.isEmpty { why }
-                if group.copies > 1 { copies }
+                if group.copies > 1 {
+                    if group.kind == .texts { coverWall } else { copies }
+                }
                 files
                 if !doc.description.isEmpty {
                     section("About") {
@@ -47,11 +50,24 @@ struct DetailView: View {
                 Text(group.subtitle).foregroundStyle(.secondary)
                 Text(doc.id).font(.caption.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
                 HStack(spacing: 8) {
-                    Button { Archive.open(doc, from: "detail") } label: {
-                        Label("Open on archive.org", systemImage: "safari")
+                    if group.kind == .texts {
+                        Button { read(doc) } label: { Label("Read", systemImage: "book") }
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut("r", modifiers: .command)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.return, modifiers: .command)
+                    if group.kind == .texts {
+                        Button { Archive.open(doc, from: "detail") } label: {
+                            Label("Open on archive.org", systemImage: "safari")
+                        }
+                        .buttonStyle(.bordered)
+                        .keyboardShortcut(.return, modifiers: .command)
+                    } else {
+                        Button { Archive.open(doc, from: "detail") } label: {
+                            Label("Open on archive.org", systemImage: "safari")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.return, modifiers: .command)
+                    }
 
                     Button { startDownload() } label: {
                         Label(downloadLabel, systemImage: "arrow.down.circle")
@@ -141,6 +157,42 @@ struct DetailView: View {
                 }
             }
         }
+    }
+
+    /// Magazine runs: every issue's cover, grouped by year. Click a cover to read that issue.
+    private var coverWall: some View {
+        let byYear = Dictionary(grouping: group.members) { $0.year ?? 0 }
+        let years = byYear.keys.sorted()
+        return section("Issues (\(group.copies))") {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(years, id: \.self) { y in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(y == 0 ? "Undated" : String(y)).font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 64, maximum: 84), spacing: 8)], spacing: 8) {
+                            ForEach((byYear[y] ?? []).sorted { $0.date < $1.date }) { m in
+                                Button { read(m) } label: {
+                                    Color.clear.aspectRatio(0.75, contentMode: .fit)
+                                        .overlay { RemoteImage(url: m.thumbnailURL, symbol: "book") }
+                                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(m.id == doc.id ? Theme.accent : Theme.stroke, lineWidth: m.id == doc.id ? 2 : 1))
+                                }
+                                .buttonStyle(.plain)
+                                .help(m.title)
+                                .contextMenu {
+                                    Button("Read") { read(m) }
+                                    Button("Show details") { chosen = m.id }
+                                    Button("Open on archive.org") { Archive.open(m, from: "cover-wall") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func read(_ d: Doc) {
+        openWindow(id: "reader", value: ReaderTarget(identifier: d.id, title: d.title))
     }
 
     // MARK: Helpers

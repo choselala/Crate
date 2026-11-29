@@ -20,13 +20,15 @@ enum Theme {
 /// Loads and caches artwork, and works out each image's average colour for the ambient tint.
 @MainActor
 final class ImageStore {
-    static let shared = ImageStore()
+    static let shared = ImageStore(limit: 600)
+    /// Book pages are big, so they get their own small cache (about 50 pages ≈ a few dozen MB).
+    static let pages = ImageStore(limit: 50)
     private let cache = NSCache<NSURL, NSImage>()
     private var colors: [URL: Color] = [:]
     private var inflight: [URL: Task<NSImage?, Never>] = [:]
     private let ci = CIContext(options: [.workingColorSpace: NSNull()])
 
-    init() { cache.countLimit = 600 }
+    init(limit: Int) { cache.countLimit = limit }
 
     func image(_ url: URL) async -> NSImage? {
         if let i = cache.object(forKey: url as NSURL) { return i }
@@ -65,20 +67,26 @@ final class ImageStore {
 struct RemoteImage: View {
     let url: URL
     var symbol = "photo"
+    var store: ImageStore = .shared
+    var fit = false
     @State private var image: NSImage?
 
     var body: some View {
         ZStack {
             Rectangle().fill(Theme.raised)
             if let image {
-                Image(nsImage: image).resizable().scaledToFill().transition(.opacity)
+                if fit {
+                    Image(nsImage: image).resizable().scaledToFit().transition(.opacity)
+                } else {
+                    Image(nsImage: image).resizable().scaledToFill().transition(.opacity)
+                }
             } else {
                 Image(systemName: symbol).font(.title).foregroundStyle(.tertiary)
             }
         }
         .task(id: url) {
             image = nil
-            let img = await ImageStore.shared.image(url)
+            let img = await store.image(url)
             withAnimation(.easeOut(duration: 0.25)) { image = img }
         }
     }

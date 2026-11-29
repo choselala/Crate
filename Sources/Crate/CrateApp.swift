@@ -31,6 +31,14 @@ struct CrateApp: App {
             }
         }
 
+        WindowGroup("Reader", id: "reader", for: ReaderTarget.self) { $target in
+            if let target {
+                ReaderView(target: target)
+                    .frame(minWidth: 760, minHeight: 560)
+            }
+        }
+        .windowToolbarStyle(.unified)
+
         Settings {
             SettingsView()
                 .environment(downloader)
