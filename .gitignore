@@ -1,0 +1,8 @@
+.build/
+build/
+build.log
+*.xcodeproj/xcuserdata/
+.DS_Store
+# Never commit API keys or tokens
+Secrets*.json
+*.env

@@ -1,0 +1,289 @@
+import SwiftUI
+import AppKit
+
+struct ResultsView: View {
+    @Environment(SearchEngine.self) private var engine
+    @Binding var selection: WorkGroup.ID?
+    var showKind: (MediaKind) -> Void = { _ in }
+
+    private let cardWidth: CGFloat = 168
+
+    var body: some View {
+        let items = engine.visibleGroups
+        let selected = items.first { $0.id == selection }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                if let plan = engine.plan {
+                    VStack(alignment: .leading, spacing: 0) {
+                        PlanBar(plan: plan)
+                        FacetBar()
+                    }
+                }
+                if items.isEmpty {
+                    Group {
+                        if engine.isSearching {
+                            ProgressView("Searching…")
+                        } else {
+                            ContentUnavailableView("Nothing here yet", systemImage: "magnifyingglass",
+                                                   description: Text(engine.plan == nil ? "Type a request above, or pick one in Discover." : "Try removing a token or a filter."))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 360)
+                } else {
+                    HeroView(group: items[0]) { selection = items[0].id }
+                        .padding(.horizontal, 16)
+
+                    if engine.kindFilter == nil {
+                        ForEach(MediaKind.allCases) { kind in
+                            let row = items.dropFirst().filter { $0.kind == kind }
+                            if !row.isEmpty { shelf(kind, Array(row.prefix(24)), total: row.count) }
+                        }
+                    } else {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: cardWidth, maximum: 230), spacing: 16)], spacing: 20) {
+                            ForEach(items.dropFirst()) { g in card(g) }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                }
+            }
+            .padding(.bottom, 24)
+            .animation(.snappy, value: items.map(\.id))
+        }
+        .background(Ambient(url: (selected ?? items.first)?.best.thumbnailURL))
+    }
+
+    private func shelf(_ kind: MediaKind, _ row: [WorkGroup], total: Int) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Label(kind.title, systemImage: kind.symbol).font(.title3.weight(.bold))
+                Text("\(total)").foregroundStyle(.secondary)
+                Spacer()
+                if total > row.count {
+                    Button("See all") { showKind(kind) }.buttonStyle(.link).tint(Theme.accent)
+                }
+            }
+            .padding(.horizontal, 16)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(row) { g in card(g).frame(width: kind == .movies ? cardWidth : cardWidth * 1.15) }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private func card(_ g: WorkGroup) -> some View {
+        ResultCard(group: g, selected: selection == g.id)
+            .onTapGesture { selection = g.id }
+            .simultaneousGesture(TapGesture(count: 2).onEnded { NSWorkspace.shared.open(g.best.detailsURL) })
+    }
+}
+
+/// The featured best match: artwork-backed, glassy, with the main actions one click away.
+struct HeroView: View {
+    @Environment(Library.self) private var library
+    @Environment(Downloader.self) private var downloader
+    let group: WorkGroup
+    let select: () -> Void
+
+    var body: some View {
+        let d = group.best
+        HStack(alignment: .bottom, spacing: 24) {
+                RemoteImage(url: d.thumbnailURL, symbol: group.kind.symbol)
+                    .frame(width: group.kind == .movies ? 140 : 180, height: group.kind == .movies ? 206 : 180)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .shadow(color: .black.opacity(0.4), radius: 18, y: 8)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(eyebrow).font(.caption.weight(.bold)).tracking(1.2).foregroundStyle(Theme.accent)
+                    Text(group.title).font(.system(size: 34, weight: .bold)).lineLimit(2).minimumScaleFactor(0.5)
+                    Text(group.subtitle).font(.title3).foregroundStyle(.secondary)
+                    if let why = group.why.first { Text(why).font(.callout).foregroundStyle(.secondary) }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { actions(d) }
+                        VStack(alignment: .leading, spacing: 8) { actions(d) }
+                    }
+                    .controlSize(.large)
+                    .padding(.top, 6)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(24)
+        .frame(maxWidth: .infinity, minHeight: 280, alignment: .bottomLeading)
+        .background {
+            ZStack {
+                RemoteImage(url: d.thumbnailURL, symbol: group.kind.symbol)
+                    .blur(radius: 40).scaleEffect(1.3).opacity(0.75)
+                LinearGradient(colors: [Theme.base.opacity(0.95), Theme.base.opacity(0.55), Theme.base.opacity(0.15)],
+                               startPoint: .leading, endPoint: .trailing)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.stroke))
+        .contentShape(Rectangle())
+        .onTapGesture { select() }
+    }
+
+    @ViewBuilder
+    private func actions(_ d: Doc) -> some View {
+                        Button { NSWorkspace.shared.open(d.detailsURL) } label: {
+                            Label("Open on archive.org", systemImage: "safari").padding(.horizontal, 6)
+                        }
+                        .buttonStyle(.borderedProminent).tint(Theme.accent)
+                        Button { select() } label: { Label("Details", systemImage: "info.circle") }
+                            .buttonStyle(.bordered)
+                        Button { library.toggleFavorite(group) } label: {
+                            Image(systemName: library.isFavorite(d.id) ? "heart.fill" : "heart")
+                                .foregroundStyle(library.isFavorite(d.id) ? Color.pink : Color.primary)
+                        }
+                        .buttonStyle(.bordered).help("Favorite")
+    }
+
+    private var eyebrow: String {
+        var parts = ["BEST MATCH", group.kind.title.uppercased()]
+        if group.copies > 1 { parts.append("\(group.copies) \(group.kind == .liveAudio ? "SOURCES" : "COPIES") GROUPED") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// What the app understood, as removable tokens. One click undoes a bad guess.
+struct PlanBar: View {
+    @Environment(SearchEngine.self) private var engine
+    let plan: SearchPlan
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Image(systemName: plan.source == "rules" ? "text.magnifyingglass" : "apple.intelligence")
+                    .foregroundStyle(.secondary)
+                    .help("Understood via \(plan.source)")
+                ForEach(plan.tokens.map { TokenChip(token: $0.0, label: $0.1) }) { chip in
+                    Button { engine.remove(chip.token) } label: {
+                        HStack(spacing: 4) {
+                            Text(chip.label)
+                            Image(systemName: "xmark").font(.caption2.weight(.bold)).opacity(0.6)
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Theme.accent.opacity(0.18), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove and search again")
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+        }
+    }
+}
+
+struct TokenChip: Identifiable {
+    let token: SearchPlan.Token
+    let label: String
+    var id: String { token.id }
+}
+
+/// Click-to-refine chips computed from the results on screen. Instant, no new query.
+struct FacetBar: View {
+    @Environment(SearchEngine.self) private var engine
+
+    var body: some View {
+        let facets = engine.facets
+        if !facets.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    Image(systemName: "line.3.horizontal.decrease").foregroundStyle(.secondary)
+                    ForEach(facets) { f in
+                        let on = engine.selectedFacets.contains(f)
+                        Button { engine.toggle(f) } label: {
+                            HStack(spacing: 4) {
+                                Text(f.label)
+                                if f.count > 0 { Text("\(f.count)").foregroundStyle(.secondary) }
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(on ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.raised), in: Capsule())
+                            .foregroundStyle(on ? AnyShapeStyle(Color.black) : AnyShapeStyle(.primary))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .font(.callout)
+                .padding(.horizontal, 16).padding(.bottom, 8)
+            }
+        }
+    }
+}
+
+struct ResultCard: View {
+    @Environment(Library.self) private var library
+    let group: WorkGroup
+    let selected: Bool
+
+    private var aspect: CGFloat {
+        switch group.kind {
+        case .movies: 2.0 / 3.0
+        case .texts: 3.0 / 4.0
+        case .liveAudio, .audio: 1
+        case .video, .software: 4.0 / 3.0
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Color.clear
+                .aspectRatio(aspect, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .overlay { Thumbnail(url: group.best.thumbnailURL, symbol: group.kind.symbol) }
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(alignment: .topTrailing) {
+                    Button { library.toggleFavorite(group) } label: {
+                        Image(systemName: library.isFavorite(group.best.id) ? "heart.fill" : "heart")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(library.isFavorite(group.best.id) ? Color.pink : Color.white)
+                            .padding(7)
+                            .background(.black.opacity(0.35), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(6)
+                    .help("Favorite")
+                }
+                .overlay(alignment: .bottomLeading) {
+                    HStack(spacing: 4) {
+                        if group.copies > 1 { Badge(text: "×\(group.copies)") }
+                        if group.kind == .liveAudio && group.best.isSoundboard { Badge(text: "SBD") }
+                        if !group.best.snippets.isEmpty { Badge(text: "IN TEXT") }
+                    }
+                    .padding(6)
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(selected ? Theme.accent : Theme.stroke, lineWidth: selected ? 3 : 1)
+                }
+            Text(group.title).font(.callout.weight(.semibold)).lineLimit(2)
+            Text(group.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button("Open on archive.org") { NSWorkspace.shared.open(group.best.detailsURL) }
+            Button("Copy Link") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(group.best.detailsURL.absoluteString, forType: .string)
+            }
+            Button(library.isFavorite(group.best.id) ? "Remove from Favorites" : "Add to Favorites") { library.toggleFavorite(group) }
+        }
+    }
+}
+
+struct Badge: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.bold))
+            .padding(.horizontal, 6).padding(.vertical, 3)
+            .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 5))
+            .foregroundStyle(.white)
+    }
+}
+
+struct Thumbnail: View {
+    let url: URL
+    let symbol: String
+    var body: some View { RemoteImage(url: url, symbol: symbol) }
+}

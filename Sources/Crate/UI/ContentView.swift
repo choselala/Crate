@@ -1,0 +1,85 @@
+import SwiftUI
+
+enum SidebarItem: Hashable {
+    case discover, all, kind(MediaKind), favorites, downloads, history
+}
+
+struct ContentView: View {
+    @Environment(SearchEngine.self) private var engine
+    @Environment(Library.self) private var library
+    @Environment(Downloader.self) private var downloader
+    @State private var sidebar: SidebarItem? = .discover
+    @State private var selection: WorkGroup.ID?
+
+    var body: some View {
+        @Bindable var engine = engine
+        NavigationSplitView {
+            List(selection: $sidebar) {
+                Label("Discover", systemImage: "sparkles").tag(SidebarItem.discover)
+                Section("Results") {
+                    row(.all, "All results", "square.grid.2x2", engine.groups.count)
+                    ForEach(MediaKind.allCases) { k in
+                        row(.kind(k), k.title, k.symbol, engine.count(k))
+                    }
+                }
+                Section("Yours") {
+                    row(.favorites, "Favorites", "heart", library.favorites.count)
+                    row(.downloads, "Downloads", "arrow.down.circle", downloader.activeCount)
+                    row(.history, "History", "clock", nil)
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 190, ideal: 210)
+        } content: {
+            Group {
+                switch sidebar ?? .discover {
+                case .discover: DiscoverView(run: run)
+                case .all, .kind: ResultsView(selection: $selection, showKind: { sidebar = .kind($0) })
+                case .favorites: FavoritesView()
+                case .downloads: DownloadsView()
+                case .history: HistoryView(run: run)
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 520, ideal: 760)
+        } detail: {
+            if let g = engine.groups.first(where: { $0.id == selection }) ?? engine.visibleGroups.first {
+                DetailView(group: g)
+                    .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 520)
+            } else {
+                ContentUnavailableView("Pick something", systemImage: "rectangle.stack",
+                                       description: Text("Click a result to see its copies, files and why it matched."))
+            }
+        }
+        .searchable(text: $engine.text, placement: .toolbar, prompt: "Ask the archive — e.g. Dead ’77 soundboards")
+        .onSubmit(of: .search) { run(engine.text) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { ChyronBar() }
+        .tint(Theme.accent)
+        .onChange(of: sidebar) { _, new in
+            switch new {
+            case .kind(let k): engine.kindFilter = k
+            case .all: engine.kindFilter = nil
+            default: break
+            }
+            engine.selectedFacets = []
+        }
+    }
+
+    private func run(_ query: String) {
+        library.remember(query)
+        engine.kindFilter = nil
+        sidebar = .all
+        selection = nil
+        engine.search(query)
+    }
+
+    private func badge(_ count: Int?) -> Text? {
+        guard let count, count > 0 else { return nil }
+        return Text("\(count)")
+    }
+
+    @ViewBuilder
+    private func row(_ item: SidebarItem, _ title: String, _ symbol: String, _ count: Int?) -> some View {
+        Label(title, systemImage: symbol)
+            .badge(badge(count))
+            .tag(item)
+    }
+}

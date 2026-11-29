@@ -1,0 +1,219 @@
+import Foundation
+import Observation
+
+/// Runs a search end to end: plan → parallel archive queries → group duplicates → rank.
+/// Results appear as soon as the first query answers and get re-ordered when ranking finishes.
+@MainActor @Observable
+final class SearchEngine {
+    // Inputs
+    var text = ""
+    var useAppleIntelligence: Bool {
+        get { UserDefaults.standard.object(forKey: "useAI") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "useAI") }
+    }
+    var rowsPerQuery: Int {
+        get { let v = UserDefaults.standard.integer(forKey: "rowsPerQuery"); return v == 0 ? 100 : v }
+        set { UserDefaults.standard.set(newValue, forKey: "rowsPerQuery") }
+    }
+
+    // Outputs
+    private(set) var plan: SearchPlan?
+    private(set) var groups: [WorkGroup] = []
+    private(set) var totalFound = 0
+    private(set) var isSearching = false
+    var kindFilter: MediaKind?
+    var selectedFacets: Set<Facet> = []
+
+    let status = StatusLog()
+    private let client = IAClient()
+    @ObservationIgnored private var current: Task<Void, Never>?
+    @ObservationIgnored private var metadataCache: [String: IAClient.ItemMetadata] = [:]
+
+    // MARK: Derived views
+
+    var visibleGroups: [WorkGroup] {
+        groups.filter { g in
+            (kindFilter == nil || g.kind == kindFilter)
+                && selectedFacets.allSatisfy { f in g.members.contains(where: f.matches) }
+        }
+    }
+
+    func count(_ kind: MediaKind) -> Int { groups.filter { $0.kind == kind }.count }
+
+    var facets: [Facet] {
+        let docs = groups.filter { kindFilter == nil || $0.kind == kindFilter }.flatMap(\.members)
+        let built = FacetBuilder.facets(for: docs, kind: kindFilter)
+        // Keep selected chips visible even if their counts drop out of the top list.
+        return Array(selectedFacets) + built.filter { !selectedFacets.contains($0) }
+    }
+
+    func toggle(_ f: Facet) {
+        if let existing = selectedFacets.first(where: { $0.id == f.id }) { selectedFacets.remove(existing) }
+        else { selectedFacets.insert(f) }
+    }
+
+    // MARK: Running searches
+
+    func search(_ query: String) {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        text = q
+        current?.cancel()
+        current = Task {
+            isSearching = true
+            status.begin(steps: 1, "Reading your request…")
+            let planner = QueryPlanner(useModel: useAppleIntelligence)
+            let p = await planner.plan(q)
+            guard !Task.isCancelled else { return }
+            status.step("Understood via \(p.source): " + p.tokens.map { $0.1 }.joined(separator: " · "))
+            await execute(p, freshStatus: false)
+        }
+    }
+
+    /// Re-runs with one token removed from the plan (no re-planning needed).
+    func remove(_ token: SearchPlan.Token) {
+        guard var p = plan else { return }
+        p.remove(token)
+        current?.cancel()
+        current = Task { await execute(p, freshStatus: true) }
+    }
+
+    func cancel() {
+        current?.cancel()
+        isSearching = false
+        status.finish("Stopped")
+    }
+
+    private func execute(_ p: SearchPlan, freshStatus: Bool) async {
+        plan = p
+        groups = []
+        totalFound = 0
+        selectedFacets = []
+        isSearching = true
+
+        let jobs: [(MediaKind, String)] = p.effectiveKinds.flatMap { k in p.luceneQueries(for: k).map { (k, $0) } }
+        let wantsText = p.fullText && p.effectiveKinds.contains(.texts)
+        let steps = jobs.count + (wantsText ? 1 : 0) + 2
+        if freshStatus { status.begin(steps: steps, "Searching with " + p.tokens.map { $0.1 }.joined(separator: " · ")) }
+        else { status.addSteps(steps) }
+        status.say("\(jobs.count) archive queries\(wantsText ? " + full text" : "") in parallel")
+
+        var byID: [String: Doc] = [:]
+        await fanOut(jobs, wantsText: wantsText, plan: p, into: &byID)
+        guard !Task.isCancelled else { return }
+
+        // Thin results usually mean the catalogue is missing dates or uses other words: widen once.
+        if byID.count < 20 {
+            let relaxed = p.effectiveKinds.flatMap { k in p.luceneQueries(for: k, relaxed: true).map { (k, $0) } }
+                .filter { j in !jobs.contains { $0.1 == j.1 } }
+            if !relaxed.isEmpty {
+                status.addSteps(relaxed.count)
+                status.say("Only \(byID.count) matches — widening (any word, dates as a hint)")
+                await fanOut(relaxed, wantsText: false, plan: p, into: &byID)
+            }
+        }
+        guard !Task.isCancelled else { return }
+
+        let docs = Array(byID.values)
+        status.step("Grouped \(docs.count) items into \(Grouper.group(docs).count) works")
+        let ranked = await Task.detached(priority: .userInitiated) {
+            Ranker.rank(Grouper.group(docs), plan: p)
+        }.value
+        guard !Task.isCancelled else { return }
+        groups = ranked
+        isSearching = false
+        status.finish("Ranked \(ranked.count) results")
+    }
+
+    /// Runs archive queries in parallel, merging into `byID` and updating the chyron as each answers.
+    private func fanOut(_ jobs: [(MediaKind, String)], wantsText: Bool, plan p: SearchPlan, into byID: inout [String: Doc]) async {
+        let rows = rowsPerQuery
+        let client = self.client
+        await withTaskGroup(of: (String, Result<IAClient.SearchPage, Error>, MediaKind?).self) { tg in
+            for (kind, q) in jobs {
+                tg.addTask {
+                    let r: Result<IAClient.SearchPage, Error> = await Result(asyncCatching: { try await client.advancedSearch(q, rows: rows) })
+                    return (q, r, Optional(kind))
+                }
+            }
+            if wantsText {
+                let phrase = p.keywords.joined(separator: " ")
+                tg.addTask {
+                    let r: Result<IAClient.SearchPage, Error> = await Result(asyncCatching: {
+                        let hits = try await client.fullText(phrase)
+                        var docs = try await client.docs(for: hits.map(\.identifier))
+                        let snip = Dictionary(hits.map { ($0.identifier, $0.snippets) }, uniquingKeysWith: { a, _ in a })
+                        for i in docs.indices { docs[i].snippets = snip[docs[i].id] ?? [] }
+                        return IAClient.SearchPage(total: hits.count, docs: docs)
+                    })
+                    return ("full text: \(phrase)", r, nil)
+                }
+            }
+            for await (label, result, kind) in tg {
+                if Task.isCancelled { tg.cancelAll(); return }
+                switch result {
+                case .success(let page):
+                    totalFound += page.total
+                    var added = 0
+                    for d in page.docs {
+                        if var existing = byID[d.id] {
+                            if existing.snippets.isEmpty && !d.snippets.isEmpty { existing.snippets = d.snippets; byID[d.id] = existing }
+                        } else { byID[d.id] = d; added += 1 }
+                    }
+                    status.step("\(kind?.title ?? "Full text"): \(page.docs.count) of \(page.total.formatted()) · \(added) new")
+                    groups = Grouper.group(Array(byID.values)).sorted { $0.totalDownloads > $1.totalDownloads }
+                case .failure(let error):
+                    status.step("\(kind?.title ?? "Full text") failed: \(error.localizedDescription)")
+                    status.say("  ↳ \(label)", error: true)
+                }
+            }
+        }
+    }
+
+    // MARK: Item details
+
+    func metadata(for id: String) async -> IAClient.ItemMetadata? {
+        if let m = metadataCache[id] { return m }
+        do {
+            let m = try await client.metadata(id)
+            metadataCache[id] = m
+            return m
+        } catch {
+            status.say("Couldn't load \(id): \(error.localizedDescription)", error: true)
+            return nil
+        }
+    }
+
+    /// The files a one-click Download should fetch for this kind of item.
+    static func bestFiles(_ m: IAClient.ItemMetadata, kind: MediaKind) -> [IAClient.IAFile] {
+        let files = m.files.filter { !$0.isPrivate }
+        func byFormat(_ test: (String) -> Bool) -> [IAClient.IAFile] { files.filter { test($0.format.lowercased()) } }
+        switch kind {
+        case .movies, .video:
+            let mp4 = byFormat { $0.contains("h.264") || $0 == "mpeg4" || $0.contains("mpeg4") }
+            if let best = mp4.max(by: { $0.size < $1.size }) { return [best] }
+            let any = byFormat { $0.contains("matroska") || $0.contains("mpeg") || $0.contains("ogg video") || $0.contains("quicktime") }
+            return any.max(by: { $0.size < $1.size }).map { [$0] } ?? []
+        case .liveAudio, .audio:
+            for pick in ["flac", "vbr mp3", "mp3", "ogg vorbis", "wave"] {
+                let set = byFormat { $0.contains(pick) }
+                if !set.isEmpty { return set.sorted { $0.name < $1.name } }
+            }
+            return []
+        case .texts:
+            if let pdf = byFormat({ $0.contains("pdf") }).max(by: { $0.size < $1.size }) { return [pdf] }
+            if let epub = byFormat({ $0.contains("epub") }).first { return [epub] }
+            return byFormat { $0.contains("comic book") || $0.contains("djvu") }.prefix(1).map { $0 }
+        case .software:
+            let originals = files.filter { $0.source == "original" }
+            let archives = originals.filter { f in [".zip", ".iso", ".img", ".7z", ".dmg", ".adf", ".d64", ".dsk", ".rar"].contains { f.name.lowercased().hasSuffix($0) } }
+            return archives.max(by: { $0.size < $1.size }).map { [$0] } ?? []
+        }
+    }
+}
+
+extension Result where Failure == Error {
+    init(asyncCatching body: () async throws -> Success) async {
+        do { self = .success(try await body()) } catch { self = .failure(error) }
+    }
+}

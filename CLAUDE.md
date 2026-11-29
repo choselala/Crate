@@ -1,0 +1,48 @@
+# Crate — handoff notes
+
+Personal macOS app (Swift package, SwiftUI, macOS 26+) for searching archive.org better than its own site.
+Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (ad-hoc signed, opens automatically).
+
+## How a search runs
+1. `QueryPlanner` turns plain words into a `SearchPlan` (kinds, keywords, creators, years, soundboard, full-text).
+   Uses Apple Foundation Models (`@Generable Draft`) on device; falls back to `rulePlan` (regex rules).
+2. `SearchPlan.luceneQueries(for:)` → strict (AND) + loose (OR) Lucene per media kind.
+3. `SearchEngine.execute` fans them out in a TaskGroup to `advancedsearch.php` (+ full-text API for texts),
+   publishes provisional groups after each answer, then ranks off the main thread.
+4. `Grouper` collapses duplicate uploads (film = title+year, show = band+date, magazine run = title minus issue numbers),
+   best copy first (`quality`). `Ranker` mixes NLEmbedding similarity, term hits, downloads, year fit.
+5. `StatusLog` = the chyron; progress is steps done / steps known.
+
+## APIs (no key)
+- Search: `https://archive.org/advancedsearch.php` (fl[], rows, page, output=json; ≤10k per query)
+- Bulk: `https://archive.org/services/search/v1/scrape` (cursor; not used yet)
+- Full text: POST `https://be-api.us.archive.org/ia-pub-fts-api` {q:"!L …", size, from, scroll:false}.
+  Hit shape undocumented: parser looks for identifier in fields/_source/_id. Settings → Debug shows the last raw response.
+- Item: `https://archive.org/metadata/{id}` (files[].name/format/size/source/private)
+- Thumbs: `https://archive.org/services/img/{id}` · Pages: `/details/{id}` · Files: `/download/{id}/{file}`
+
+## State
+- v0.1 scaffold: Discover starters, plan tokens (click × to drop and re-run), refine chips (instant, client-side),
+  grouped result grid, detail with copies/files/why, one-click favorite, downloads to ~/Downloads/Crate/<id>/,
+  history, chyron with log popover, Settings (AI toggle, rows per query, download folder picker).
+- UI is a neutral native shell. Visual direction to be chosen from the design canvas
+  (A Forecast · B Lens · C Marquee · D Reading Room) and then applied.
+- Builds clean on the MacBook Pro (Xcode, Swift 6.4, macOS 27 SDK). A + C look applied (Theme.swift: dark-first,
+  dusk-grey light mode, amber accent, artwork-tinted Ambient background, hero + per-kind shelves, glass detail cards).
+- Search fixes learned from real use: `year` is often empty on video → year filter is `(year OR date)`, plus an
+  automatic relaxed pass (any word, no dates) when < 20 matches; model keywords are de-duplicated and stripped of
+  media words ("footage"); creators must appear in the request and not duplicate a keyword; exact-phrase bonus in Ranker.
+
+## Build loop (for Claude)
+- Write in the container, `device_commit_files` with force:true, then **verify md5sum on the device** — commits
+  sometimes land stale (happened 3× on 2026-11-29). Never commit and build in the same parallel batch.
+- Build: Finder window → select `build.command` → `computer_app_menu` File ▸ Open. Read `build.log` via device_bash
+  (`grep error:`; tail shows EXIT code). build.sh quits the running app and relaunches the new one.
+- Test in Crate with computer_app_* tools; the status-line popover (click the chyron) shows every query and count.
+
+## Next (agreed with owner)
+- GitHub repo (owner: choselala) + macOS Actions build → Releases; in-app one-click updater with progress + live
+  status and a subtle up-to-date dot; usage journal; scheduled improvement runs (daily when new usage, ~3 weeks, then monthly).
+- Extra sources: TMDB (key in Retitle's Keychain), Wikidata P724, Open Library, setlist.fm, MusicBrainz, Tavily.
+- Media experiences: page-turning reader (IIIF), lights-down player, channel surfing, show player, jukebox,
+  play-now software, light table, TV News captions, comics. Wayback paused.

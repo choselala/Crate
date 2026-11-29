@@ -1,0 +1,157 @@
+import Foundation
+import FoundationModels
+
+/// Turns a plain-language request into a SearchPlan.
+/// Uses the on-device Apple Intelligence model when available, and a fast rule-based parser otherwise
+/// (or when the model's answer is unusable). Both run locally; nothing leaves the Mac except the archive queries.
+struct QueryPlanner {
+
+    @Generable
+    struct Draft {
+        @Guide(description: "Which archive sections fit. Use only these words: movies (feature films), video (TV, home movies, clips, documentaries, news), liveAudio (concert recordings), audio (radio, 78s, music, podcasts), texts (books, magazines, zines, manuals), software (games, programs). Empty if unclear.")
+        var kinds: [String]
+        @Guide(description: "Short search keywords or quoted phrases describing the subject or title, in the language the items are likely catalogued in. 1 to 5 entries. Do not include years, media words or band/author names.")
+        var keywords: [String]
+        @Guide(description: "Names of bands, directors, authors, publishers or developers mentioned. Full names, e.g. 'Grateful Dead' for 'the Dead'.")
+        var creators: [String]
+        @Guide(description: "Earliest year wanted, or 0 if none. Expand short years: '77 means 1977, 'the 70s' means 1970.")
+        var yearFrom: Int
+        @Guide(description: "Latest year wanted, or 0 if none. 'the 70s' means 1979. A single year means yearFrom and yearTo are equal.")
+        var yearTo: Int
+        @Guide(description: "True only if the user asks for soundboard / SBD recordings.")
+        var soundboardOnly: Bool
+        @Guide(description: "True if the user wants to find words or a passage inside books or magazines rather than by title.")
+        var searchInsideText: Bool
+    }
+
+    var useModel: Bool
+
+    static var modelAvailable: Bool {
+        if case .available = SystemLanguageModel.default.availability { return true }
+        return false
+    }
+
+    func plan(_ text: String) async -> SearchPlan {
+        let rules = Self.rulePlan(text)
+        guard useModel, Self.modelAvailable else { return rules }
+        do {
+            let session = LanguageModelSession(instructions: """
+                You turn a person's request for things in the Internet Archive into search parameters. \
+                Be literal and brief. Never invent titles.
+                """)
+            let draft = try await session.respond(to: text, generating: Draft.self).content
+            var p = SearchPlan(source: "Apple Intelligence")
+            p.kinds = draft.kinds.compactMap { MediaKind(rawValue: $0) }
+            p.keywords = Self.clean(draft.keywords, years: [draft.yearFrom, draft.yearTo])
+            // Keep only names the person actually hinted at (guards against "unknown" and invented names).
+            let said = text.lowercased()
+            let junk: Set<String> = ["unknown", "none", "n/a", "various", "anonymous", "null", "nobody"]
+            p.creators = draft.creators.filter { c in
+                let l = c.lowercased().trimmingCharacters(in: .whitespaces)
+                guard !l.isEmpty, !junk.contains(l) else { return false }
+                return l.split(separator: " ").contains { $0.count > 2 && said.contains($0) }
+            }
+            let kw = Set(p.keywords.map { $0.lowercased() })
+            p.creators.removeAll { kw.contains($0.lowercased()) || Self.mediaWords.contains($0.lowercased()) }
+            p.yearFrom = (1850...2100).contains(draft.yearFrom) ? draft.yearFrom : nil
+            p.yearTo = (1850...2100).contains(draft.yearTo) ? draft.yearTo : nil
+            p.soundboardOnly = draft.soundboardOnly
+            p.phrase = text
+            // If the model returned nothing searchable, keep the rule-based reading.
+            if p.keywords.isEmpty && p.creators.isEmpty { return rules }
+            if p.kinds.isEmpty { p.kinds = rules.kinds }
+            p.fullText = draft.searchInsideText && (p.kinds.isEmpty || p.kinds.contains(.texts))
+            return p
+        } catch {
+            return rules
+        }
+    }
+
+    /// Words that say what kind of thing, not what it's about; the kind chips already cover them.
+    static let mediaWords: Set<String> = [
+        "footage", "film", "films", "movie", "movies", "video", "videos", "recording", "recordings", "clip", "clips",
+        "audio", "book", "books", "magazine", "magazines", "software", "program", "programs", "game", "games",
+        "show", "shows", "live", "concert", "concerts", "episode", "episodes", "issue", "issues",
+    ]
+
+    /// Trims, drops duplicates (any case), bare numbers and the years already captured.
+    static func clean(_ words: [String], years: [Int]) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for w in words {
+            let t = w.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = t.lowercased()
+            guard !t.isEmpty, !seen.contains(key) else { continue }
+            if let n = Int(t), years.contains(n) { continue }
+            if mediaWords.contains(key) { continue }
+            seen.insert(key)
+            out.append(t)
+        }
+        return Array(out.prefix(5))
+    }
+
+    // MARK: Rule-based fallback
+
+    private static let kindWords: [(MediaKind, [String])] = [
+        (.movies, ["film", "films", "movie", "movies", "feature", "noir", "western", "cinema"]),
+        (.video, ["footage", "tv", "television", "episode", "commercial", "commercials", "documentary", "newsreel", "home movie", "clip"]),
+        (.liveAudio, ["live", "concert", "concerts", "shows", "soundboard", "soundboards", "sbd", "gig", "bootleg"]),
+        (.audio, ["radio", "78", "78rpm", "podcast", "audiobook", "album", "record", "vinyl"]),
+        (.texts, ["book", "books", "magazine", "magazines", "zine", "zines", "manual", "comic", "comics", "issue", "pdf", "catalog", "catalogue"]),
+        (.software, ["game", "games", "software", "dos", "ms-dos", "amiga", "c64", "commodore", "apple ii", "program", "programs", "shareware"]),
+    ]
+
+    private static let stop: Set<String> = [
+        "a", "an", "the", "of", "and", "or", "for", "with", "from", "in", "on", "to", "some", "any", "find", "me",
+        "show", "looking", "want", "i", "old", "only", "about", "by", "le", "la", "les", "des", "du", "de",
+    ]
+
+    static func rulePlan(_ text: String) -> SearchPlan {
+        var p = SearchPlan(source: "rules")
+        p.phrase = text
+        let lower = text.lowercased()
+
+        // Quoted phrases become exact keywords and imply full text for books.
+        var quoted: [String] = []
+        if let rx = try? NSRegularExpression(pattern: "\"([^\"]+)\"") {
+            for m in rx.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                if let r = Range(m.range(at: 1), in: text) { quoted.append(String(text[r])) }
+            }
+        }
+
+        // Years: 1977, '77, 70s / 1970s
+        var years: [Int] = []
+        if let rx = try? NSRegularExpression(pattern: "\\b(1[89]\\d\\d|20[0-2]\\d)s?\\b|'(\\d\\d)s?\\b|\\b(\\d0)s\\b") {
+            for m in rx.matches(in: lower, range: NSRange(lower.startIndex..., in: lower)) {
+                let whole = Range(m.range, in: lower).map { String(lower[$0]) } ?? ""
+                func g(_ i: Int) -> String? { Range(m.range(at: i), in: lower).map { String(lower[$0]) } }
+                if let y = g(1).flatMap(Int.init) {
+                    if whole.hasSuffix("s") { years += [y, y + 9] } else { years.append(y) }
+                } else if let yy = (g(2) ?? g(3)).flatMap(Int.init) {
+                    let y = yy > 30 ? 1900 + yy : 2000 + yy
+                    if whole.hasSuffix("s") { years += [y, y + 9] } else { years.append(y) }
+                }
+            }
+        }
+        if let a = years.min(), let b = years.max() { p.yearFrom = a; p.yearTo = b }
+
+        for (kind, words) in kindWords where words.contains(where: { lower.range(of: "\\b\($0)\\b", options: .regularExpression) != nil }) {
+            p.kinds.append(kind)
+        }
+        p.soundboardOnly = lower.contains("soundboard") || lower.range(of: "\\bsbd\\b", options: .regularExpression) != nil
+        p.fullText = !quoted.isEmpty && (p.kinds.isEmpty || p.kinds.contains(.texts))
+
+        let allKindWords = Set(kindWords.flatMap { $0.1 })
+        var cleaned = lower
+        for q in quoted { cleaned = cleaned.replacingOccurrences(of: q.lowercased(), with: " ") }
+        let words = cleaned
+            .components(separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "'-")).inverted)
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "'-")) }
+            .filter { w in
+                !w.isEmpty && !stop.contains(w) && !allKindWords.contains(w)
+                    && w.range(of: "^\\d+s?$", options: .regularExpression) == nil
+            }
+        p.keywords = clean(quoted + Array(words.prefix(6)), years: years)
+        return p
+    }
+}

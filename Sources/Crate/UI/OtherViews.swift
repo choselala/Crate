@@ -1,0 +1,284 @@
+import SwiftUI
+import AppKit
+
+// MARK: Discover — click instead of type
+
+struct DiscoverView: View {
+    @Environment(Library.self) private var library
+    let run: (String) -> Void
+
+    static let starters: [(MediaKind, [String])] = [
+        (.movies, ["Film noir from the 1940s", "Silent comedies", "1960s zombie horror, black and white", "Hitchcock’s British films"]),
+        (.video, ["1950s TV commercials", "Home movies of Montréal", "Expo 67 footage"]),
+        (.liveAudio, ["Grateful Dead ’77 soundboards", "Phish 1995 soundboards", "Shows recorded in Montréal"]),
+        (.audio, ["Old-time radio detective dramas", "1920s jazz 78s"]),
+        (.texts, ["BYTE magazine 1983", "French computer magazines from the 80s", "\"type in this program\""]),
+        (.software, ["MS-DOS adventure games", "Classic Mac games from the 1990s", "Amiga demos"]),
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Dig in").font(.largeTitle.weight(.bold))
+                        Text("Click a starter, or type your own request in plain words.").foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button {
+                        if let q = Self.starters.flatMap({ $0.1 }).randomElement() { run(q) }
+                    } label: { Label("Surprise me", systemImage: "dice") }
+                    .controlSize(.large)
+                }
+                ForEach(Self.starters.indices, id: \.self) { i in
+                    let kind = Self.starters[i].0
+                    let queries = Self.starters[i].1
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label(kind.title, systemImage: kind.symbol).font(.headline)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 10)], spacing: 10) {
+                            ForEach(queries, id: \.self) { q in
+                                Button { run(q) } label: {
+                                    Text(q)
+                                        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                                        .padding(.horizontal, 14)
+                                        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12))
+                                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.stroke))
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                if !library.history.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("Recent", systemImage: "clock").font(.headline)
+                        ForEach(library.history.prefix(8), id: \.self) { q in
+                            Button(q) { run(q) }.buttonStyle(.link)
+                        }
+                    }
+                }
+            }
+            .padding(24)
+        }
+        .background(Ambient(url: nil))
+    }
+}
+
+// MARK: Favorites
+
+struct FavoritesView: View {
+    @Environment(Library.self) private var library
+
+    var body: some View {
+        if library.favorites.isEmpty {
+            ContentUnavailableView("No favorites yet", systemImage: "heart", description: Text("Click the heart on any result."))
+        } else {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160, maximum: 220), spacing: 16)], spacing: 18) {
+                    ForEach(library.favorites) { f in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Color.clear.aspectRatio(1, contentMode: .fit)
+                                .overlay { Thumbnail(url: f.thumbnailURL, symbol: f.kind.symbol) }
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                            Text(f.title).font(.callout.weight(.semibold)).lineLimit(2)
+                            Text(f.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { NSWorkspace.shared.open(f.detailsURL) }
+                        .contextMenu {
+                            Button("Open on archive.org") { NSWorkspace.shared.open(f.detailsURL) }
+                            Button("Remove from Favorites") { library.removeFavorite(f.id) }
+                        }
+                        .help("Click to open on archive.org")
+                    }
+                }
+                .padding(16)
+            }
+        }
+    }
+}
+
+// MARK: Downloads
+
+struct DownloadsView: View {
+    @Environment(Downloader.self) private var downloader
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(downloader.folder.path).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Button("Open Folder") {
+                    try? FileManager.default.createDirectory(at: downloader.folder, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(downloader.folder)
+                }
+                Button("Clear Finished") { downloader.clearFinished() }
+            }
+            .padding(12)
+            Divider()
+            if downloader.jobs.isEmpty {
+                ContentUnavailableView("No downloads", systemImage: "arrow.down.circle", description: Text("Use Download on any item."))
+            } else {
+                List(downloader.jobs) { job in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(job.title).font(.callout.weight(.semibold)).lineLimit(1)
+                            Text(job.file).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            switch job.state {
+                            case .running:
+                                ProgressView(value: job.fraction)
+                                Text("\(ByteCountFormatter.string(fromByteCount: job.received, countStyle: .file)) of \(ByteCountFormatter.string(fromByteCount: job.expected, countStyle: .file))")
+                                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                            case .done: Text("Done").font(.caption).foregroundStyle(.green)
+                            case .failed(let why): Text(why).font(.caption).foregroundStyle(.red)
+                            case .cancelled: Text("Cancelled").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        if job.state == .running {
+                            Button { downloader.cancel(job) } label: { Image(systemName: "xmark.circle") }.buttonStyle(.borderless)
+                        } else if job.state == .done {
+                            Button { downloader.reveal(job) } label: { Image(systemName: "magnifyingglass.circle") }
+                                .buttonStyle(.borderless).help("Show in Finder")
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+    }
+}
+
+// MARK: History
+
+struct HistoryView: View {
+    @Environment(Library.self) private var library
+    let run: (String) -> Void
+
+    var body: some View {
+        if library.history.isEmpty {
+            ContentUnavailableView("No searches yet", systemImage: "clock")
+        } else {
+            List(library.history, id: \.self) { q in
+                Button(q) { run(q) }.buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+// MARK: Chyron — live status line
+
+struct ChyronBar: View {
+    @Environment(SearchEngine.self) private var engine
+    @Environment(Downloader.self) private var downloader
+    @State private var showLog = false
+
+    var body: some View {
+        let status = engine.status
+        HStack(spacing: 12) {
+            Circle()
+                .fill(status.isActive ? Color.orange : Color.green.opacity(0.7))
+                .frame(width: 7, height: 7)
+            Button { showLog.toggle() } label: {
+                Text(status.current)
+                    .font(.caption.monospaced())
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Click for the full log")
+            .popover(isPresented: $showLog, arrowEdge: .top) { LogView(status: status) }
+
+            if status.isActive {
+                ProgressView(value: status.progress).frame(width: 140)
+                Text("\(Int(status.progress * 100))%").font(.caption.monospacedDigit()).frame(width: 34, alignment: .trailing)
+                Button { engine.cancel() } label: { Image(systemName: "stop.circle") }
+                    .buttonStyle(.borderless).help("Stop (⌘.)")
+            }
+            if downloader.activeCount > 0 {
+                Label("\(downloader.activeCount)", systemImage: "arrow.down.circle").font(.caption)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 7)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+}
+
+struct LogView: View {
+    let status: StatusLog
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(status.lines) { line in
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(line.time, format: .dateTime.hour().minute().second())
+                                .foregroundStyle(.tertiary)
+                            Text(line.text).foregroundStyle(line.isError ? Color.red : Color.primary)
+                                .textSelection(.enabled)
+                        }
+                        .id(line.id)
+                    }
+                }
+                .font(.caption.monospaced())
+                .padding(12)
+            }
+            .onAppear { if let last = status.lines.last { proxy.scrollTo(last.id, anchor: .bottom) } }
+        }
+        .frame(width: 620, height: 320)
+    }
+}
+
+// MARK: Settings
+
+struct SettingsView: View {
+    @Environment(Downloader.self) private var downloader
+    @AppStorage("useAI") private var useAI = true
+    @AppStorage("rowsPerQuery") private var rows = 100
+    @State private var debugText = ""
+
+    var body: some View {
+        Form {
+            Section("Understanding requests") {
+                Toggle("Use Apple Intelligence (on-device)", isOn: $useAI)
+                Text(QueryPlanner.modelAvailable
+                     ? "Available on this Mac. Falls back to the built-in rules if it can’t help."
+                     : "Not available on this Mac right now; the built-in rules are used.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Search") {
+                Stepper("Results per query: \(rows)", value: $rows, in: 50...500, step: 50)
+            }
+            Section("Downloads") {
+                LabeledContent("Folder") {
+                    HStack {
+                        Text(downloader.folder.path).lineLimit(1).truncationMode(.middle)
+                        Button("Choose…") { pickFolder() }
+                    }
+                }
+            }
+            Section("Debug") {
+                Button("Show last full-text response") { debugText = DebugLog.shared.dump("fts") }
+                if !debugText.isEmpty {
+                    ScrollView { Text(debugText).font(.caption.monospaced()).textSelection(.enabled) }.frame(height: 160)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 520)
+        .padding(.vertical, 8)
+    }
+
+    private func pickFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = downloader.folder
+        if panel.runModal() == .OK, let url = panel.url { downloader.setFolder(url) }
+    }
+}
