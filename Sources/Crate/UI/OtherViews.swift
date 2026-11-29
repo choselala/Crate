@@ -5,6 +5,8 @@ import AppKit
 
 struct DiscoverView: View {
     @Environment(Library.self) private var library
+    @Environment(\.openWindow) private var openWindow
+    @State private var onThisDay: [Doc] = []
     let run: (String) -> Void
 
     static let starters: [(MediaKind, [String])] = [
@@ -31,6 +33,7 @@ struct DiscoverView: View {
                     } label: { Label("Surprise me", systemImage: "dice") }
                     .controlSize(.large)
                 }
+                if !onThisDay.isEmpty { onThisDayShelf }
                 ForEach(Self.starters.indices, id: \.self) { i in
                     let kind = Self.starters[i].0
                     let queries = Self.starters[i].1
@@ -63,6 +66,49 @@ struct DiscoverView: View {
             .padding(24)
         }
         .background(Ambient(url: nil))
+        .task { if onThisDay.isEmpty { onThisDay = await Self.loadOnThisDay() } }
+    }
+
+    /// Live recordings made on today's date in past years.
+    private var onThisDayShelf: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("On this day · \(Date().formatted(.dateTime.month(.wide).day()))", systemImage: "calendar")
+                .font(.headline)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 12) {
+                    ForEach(onThisDay) { d in
+                        Button {
+                            let item = PlayerTarget.Item(identifier: d.id, title: Grouper.displayTitle(d), kind: .liveAudio)
+                            openWindow(id: "player", value: PlayerTarget(queue: [item]))
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Color.clear.aspectRatio(1, contentMode: .fit)
+                                    .overlay { RemoteImage(url: d.thumbnailURL, symbol: "music.mic") }
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                Text(d.creator.isEmpty ? d.title : d.creator).font(.callout.weight(.semibold)).lineLimit(1)
+                                Text("\(String(d.date.prefix(4))) · \(d.venue.isEmpty ? d.coverage : d.venue)")
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            .frame(width: 150)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Listen to \(d.title)")
+                    }
+                }
+            }
+        }
+    }
+
+    static func loadOnThisDay() async -> [Doc] {
+        let c = Calendar.current.dateComponents([.month, .day], from: Date())
+        guard let m = c.month, let d = c.day else { return [] }
+        let md = String(format: "%02d-%02d", m, d)
+        let days = (1960...2015).map { "date:[\($0)-\(md) TO \($0)-\(md)]" }.joined(separator: " OR ")
+        let q = "mediatype:etree AND (\(days))"
+        let docs = (try? await IAClient().advancedSearch(q, rows: 60, sort: "downloads desc").docs) ?? []
+        // One per band, most-loved first.
+        var seen = Set<String>()
+        return docs.filter { seen.insert($0.creator.lowercased()).inserted }.prefix(16).map { $0 }
     }
 }
 

@@ -77,7 +77,10 @@ final class Updater {
 
     /// Downloads, verifies and swaps in the new build, then relaunches into the same search.
     func install(resumeQuery: String) async {
-        guard let rel = latest else { return }
+        // Always install the newest build, even if a newer one appeared since the last check.
+        lines = ["Checking for the newest build…"]
+        await check()
+        guard let rel = latest, rel.build > currentBuild else { return }
         lines = []
         progress = 0
         phase = .downloading
