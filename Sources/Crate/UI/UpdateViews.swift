@@ -56,7 +56,7 @@ struct UpdatePanel: View {
                     ScrollView {
                         Text(notes).font(.callout).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                     }
-                    .frame(maxHeight: 140)
+                    .frame(height: 120)
                     .glassCard(radius: 10, padding: 10)
                 }
                 if updater.phase == .downloading || updater.phase == .installing || !updater.lines.isEmpty {

@@ -44,7 +44,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/Crate.app/Contents/Info.plist)
-          NOTES=$(git log -1 --pretty=%B | head -20)
+          NOTES=$(git log -1 --pretty=%B | grep -v -E '^(Co-Authored-By|Claude-Session):' | head -20)
           gh release create "v${VER}" Crate.zip --title "Crate ${VER}" --notes "$NOTES"
 
       - uses: actions/upload-artifact@v4

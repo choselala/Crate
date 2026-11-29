@@ -40,11 +40,11 @@ struct ContentView: View {
                 case .history: HistoryView(run: run)
                 }
             }
-            .navigationSplitViewColumnWidth(min: 520, ideal: 760)
+            .navigationSplitViewColumnWidth(min: 420, ideal: 760)
         } detail: {
             if let g = engine.groups.first(where: { $0.id == selection }) ?? engine.visibleGroups.first {
                 DetailView(group: g)
-                    .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 520)
+                    .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 520)
             } else {
                 ContentUnavailableView("Pick something", systemImage: "rectangle.stack",
                                        description: Text("Click a result to see its copies, files and why it matched."))
