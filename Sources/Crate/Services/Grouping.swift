@@ -155,6 +155,7 @@ enum Ranker {
                 if g.id.hasPrefix("run|") { g.score += 0.4; why.insert("Magazine run · \(g.copies) issues", at: 0) }
                 else { g.score -= 0.1 }
             }
+            if d.viaWeb { g.score += 0.15; why.append("Also found by web search") }
             if d.runsInBrowser { g.score += 0.3; why.insert("Plays right in Crate", at: 0) }
             if g.copies > 1 { why.append("\(g.copies) uploads grouped; showing the best copy") }
             if popularity > 0.6 { why.append("Widely downloaded") }

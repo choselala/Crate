@@ -59,6 +59,10 @@ struct ContentView: View {
         }
         .task {
             updater.start()
+            let imported = await Keys.shared.importFromKeychain()
+            if !imported.isEmpty {
+                engine.status.say("Using your saved " + imported.map { $0 == .tmdb ? "TMDB" : "Tavily" }.joined(separator: " and ") + " key from the keychain")
+            }
             UsageJournal.shared.log("launch")
             // After a one-click update, come back to the same search.
             if let q = UserDefaults.standard.string(forKey: "resumeQuery") {

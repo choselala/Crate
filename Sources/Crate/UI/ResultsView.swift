@@ -50,7 +50,7 @@ struct ResultsView: View {
             .padding(.bottom, 24)
             .animation(.snappy, value: items.map(\.id))
         }
-        .background(Ambient(url: (selected ?? items.first)?.best.thumbnailURL))
+        .background(Ambient(url: (selected ?? items.first)?.artURL))
     }
 
     private func shelf(_ kind: MediaKind, _ row: [WorkGroup], total: Int) -> some View {
@@ -100,7 +100,7 @@ struct HeroView: View {
     var body: some View {
         let d = group.best
         HStack(alignment: .bottom, spacing: 24) {
-                RemoteImage(url: d.thumbnailURL, symbol: group.kind.symbol)
+                RemoteImage(url: group.artURL, symbol: group.kind.symbol)
                     .frame(width: group.kind == .movies ? 140 : 180, height: group.kind == .movies ? 206 : 180)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .shadow(color: .black.opacity(0.4), radius: 18, y: 8)
@@ -122,8 +122,8 @@ struct HeroView: View {
         .frame(maxWidth: .infinity, minHeight: 280, alignment: .bottomLeading)
         .background {
             ZStack {
-                RemoteImage(url: d.thumbnailURL, symbol: group.kind.symbol)
-                    .blur(radius: 40).scaleEffect(1.3).opacity(0.75)
+                RemoteImage(url: group.backdropURL ?? group.artURL, symbol: group.kind.symbol)
+                    .blur(radius: group.backdropURL == nil ? 40 : 6).scaleEffect(1.3).opacity(0.75)
                 LinearGradient(colors: [Theme.base.opacity(0.95), Theme.base.opacity(0.55), Theme.base.opacity(0.15)],
                                startPoint: .leading, endPoint: .trailing)
             }
@@ -250,7 +250,7 @@ struct ResultCard: View {
             Color.clear
                 .aspectRatio(aspect, contentMode: .fit)
                 .frame(maxWidth: .infinity)
-                .overlay { Thumbnail(url: group.best.thumbnailURL, symbol: group.kind.symbol) }
+                .overlay { Thumbnail(url: group.artURL, symbol: group.kind.symbol) }
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .overlay(alignment: .topTrailing) {
                     Button { library.toggleFavorite(group) } label: {

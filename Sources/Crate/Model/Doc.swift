@@ -21,6 +21,8 @@ struct Doc: Identifiable, Hashable, Sendable {
     var kind: MediaKind
     /// Full-text matches, when the item came from full-text search.
     var snippets: [String] = []
+    /// Also found by a web search of archive.org.
+    var viaWeb = false
 
     static let searchFields = [
         "identifier", "title", "creator", "date", "year", "mediatype", "collection",
@@ -94,6 +96,12 @@ struct WorkGroup: Identifiable, Hashable, Sendable {
     var members: [Doc]          // best copy first
     var score: Double = 0
     var why: [String] = []      // short reasons it matched
+    // From TMDB, when a film is confirmed there.
+    var tmdbID: Int?
+    var posterURL: URL?
+    var backdropURL: URL?
+
+    var artURL: URL { posterURL ?? best.thumbnailURL }
 
     var best: Doc { members[0] }
     var copies: Int { members.count }

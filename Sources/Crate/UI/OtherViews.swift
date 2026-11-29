@@ -241,6 +241,9 @@ struct SettingsView: View {
     @AppStorage("useAI") private var useAI = true
     @AppStorage("rowsPerQuery") private var rows = 100
     @AppStorage("usageJournal") private var journal = true
+    @AppStorage("useWebSearch") private var web = true
+    @State private var tmdb = Keys.shared.get(.tmdb) ?? ""
+    @State private var tavily = Keys.shared.get(.tavily) ?? ""
     @State private var debugText = ""
 
     var body: some View {
@@ -263,6 +266,15 @@ struct SettingsView: View {
                     }
                 }
             }
+            Section("Extra sources (optional)") {
+                SecureField("TMDB key — film posters and titles", text: $tmdb)
+                    .onSubmit { Keys.shared.set(.tmdb, tmdb) }
+                SecureField("Tavily key — web search of archive.org", text: $tavily)
+                    .onSubmit { Keys.shared.set(.tavily, tavily) }
+                Toggle("Also search the web (uses Tavily's free monthly credits)", isOn: $web)
+                Text("Keys already saved by your other apps are picked up automatically. Press Return to save a pasted key.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Getting better over time") {
                 Toggle("Keep a local usage journal", isOn: $journal)
                 Text("Searches, chips you remove and items you open are noted in Downloads/Crate/usage. Scheduled maintenance reads it to make small improvements, delivered as one-click updates.")
@@ -276,6 +288,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onDisappear { Keys.shared.set(.tmdb, tmdb); Keys.shared.set(.tavily, tavily) }
         .frame(width: 520)
         .padding(.vertical, 8)
     }

@@ -95,7 +95,9 @@ final class SearchEngine {
 
         let jobs: [(MediaKind, String)] = p.effectiveKinds.flatMap { k in p.luceneQueries(for: k).map { (k, $0) } }
         let wantsText = p.fullText && p.effectiveKinds.contains(.texts)
-        let steps = jobs.count + (wantsText ? 1 : 0) + 2
+        let webOn = (UserDefaults.standard.object(forKey: "useWebSearch") as? Bool) ?? true
+        let tavily: Tavily? = webOn ? Keys.shared.get(.tavily).map { Tavily(key: $0) } : nil
+        let steps = jobs.count + (wantsText ? 1 : 0) + (tavily != nil ? 1 : 0) + 2
         if freshStatus { status.begin(steps: steps, "Searching with " + p.tokens.map { $0.1 }.joined(separator: " · ")) }
         else { status.addSteps(steps) }
         status.say("\(jobs.count) archive queries\(wantsText ? " + full text" : "") in parallel")
@@ -105,6 +107,18 @@ final class SearchEngine {
         let started = Date()
         await fanOut(jobs, wantsText: wantsText, plan: p, into: &byID)
         guard !Task.isCancelled else { return }
+
+        // Web search of archive.org (Tavily): catches items the catalogue describes badly.
+        if let tavily {
+            let ids = await tavily.archiveIdentifiers(p.phrase)
+            let fresh = ids.filter { byID[$0] == nil }
+            var found = (try? await client.docs(for: ids)) ?? []
+            for i in found.indices { found[i].viaWeb = true }
+            for d in found {
+                if var e = byID[d.id] { e.viaWeb = true; byID[d.id] = e } else { byID[d.id] = d }
+            }
+            status.step("Web search: \(ids.count) archive.org pages · \(fresh.count) new")
+        }
 
         // Thin results usually mean the catalogue is missing dates or uses other words: widen once.
         if byID.count < 20 {
@@ -128,6 +142,7 @@ final class SearchEngine {
         groups = ranked
         isSearching = false
         status.finish("Ranked \(ranked.count) results")
+        if let key = Keys.shared.get(.tmdb) { await enrichFilms(TMDB(key: key)) }
         UsageJournal.shared.log(ranked.isEmpty ? "zero_results" : "search", [
             "q": p.phrase, "planner": p.source, "tokens": p.tokens.map { $0.1 },
             "kinds": p.effectiveKinds.map(\.rawValue), "items": docs.count, "results": ranked.count,
@@ -179,6 +194,34 @@ final class SearchEngine {
                 }
             }
         }
+    }
+
+    /// Confirms the top films on TMDB and gives them proper posters and titles. Runs after results are shown.
+    private func enrichFilms(_ tmdb: TMDB) async {
+        let films = groups.filter { $0.kind == .movies && $0.tmdbID == nil }.prefix(24)
+        guard !films.isEmpty else { return }
+        let started = Date()
+        let matches = await withTaskGroup(of: (String, TMDB.Match?).self) { tg in
+            for g in films {
+                let title = g.best.title.replacingOccurrences(of: "\\(.*?\\)|\\[.*?\\]", with: "", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespaces)
+                let year = g.year
+                tg.addTask { (g.id, await tmdb.match(title: title, year: year)) }
+            }
+            var out: [String: TMDB.Match] = [:]
+            for await (id, m) in tg { if let m { out[id] = m } }
+            return out
+        }
+        guard !Task.isCancelled, !matches.isEmpty else { return }
+        for i in groups.indices {
+            guard let m = matches[groups[i].id] else { continue }
+            groups[i].tmdbID = m.id
+            groups[i].posterURL = m.poster
+            groups[i].backdropURL = m.backdrop
+            groups[i].title = m.title
+            if !groups[i].why.contains(where: { $0.hasPrefix("Confirmed") }) { groups[i].why.append("Confirmed on TMDB") }
+        }
+        status.say(String(format: "TMDB: confirmed %d of %d films · %.1f s", matches.count, films.count, Date().timeIntervalSince(started)))
     }
 
     // MARK: Item details

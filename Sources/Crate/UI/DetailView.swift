@@ -41,7 +41,7 @@ struct DetailView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 18) {
-            Thumbnail(url: doc.thumbnailURL, symbol: group.kind.symbol)
+            Thumbnail(url: doc.id == group.best.id ? group.artURL : doc.thumbnailURL, symbol: group.kind.symbol)
                 .frame(width: 150, height: group.kind == .movies ? 220 : 150)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
             VStack(alignment: .leading, spacing: 8) {
