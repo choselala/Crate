@@ -40,9 +40,20 @@ Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (ad-h
   (`grep error:`; tail shows EXIT code). build.sh quits the running app and relaunches the new one.
 - Test in Crate with computer_app_* tools; the status-line popover (click the chyron) shows every query and count.
 
+## Releases and updates (live since 2026-11-29)
+- Repo: github.com/choselala/crate (public; no secrets in it). Every push to `main` (code, not *.md/.maintenance)
+  → `.github/workflows/build.yml` on macos-latest → `CI=true CRATE_BUILD=<run#> ./build.sh` → release `v0.1.<run#>`
+  with `Crate.zip`. `auto/**` branches and PRs build only (the check before merging).
+- `Updater.swift` checks `releases/latest` at launch and every 6 h; toolbar dot (green = current, amber "Update");
+  Update Now downloads with progress + live status, verifies codesign, swaps into /Applications/Crate.app via a
+  detached script, relaunches and re-runs the last search (`resumeQuery`). Local builds are build 0 / "0.1-dev",
+  so a release always counts as newer. Tested end to end: dev build → 0.1.1 → /Applications.
+- `UsageJournal.swift` writes ~/Downloads/Crate/usage/usage-YYYY-MM.jsonl (toggle in Settings).
+- Scheduled tasks (bound to the MacBook): "Crate daily tune-up (first 3 weeks)" 04:13 Toronto, stops itself after
+  2026-12-20; "Crate monthly tune-up" 04:13 on the 1st from 2026-12-21. Both follow `.maintenance/RUNBOOK.md`.
+- The ~/Downloads/Crate folder is the owner's local build copy; the repo is the source of truth.
+
 ## Next (agreed with owner)
-- GitHub repo (owner: choselala) + macOS Actions build → Releases; in-app one-click updater with progress + live
-  status and a subtle up-to-date dot; usage journal; scheduled improvement runs (daily when new usage, ~3 weeks, then monthly).
 - Extra sources: TMDB (key in Retitle's Keychain), Wikidata P724, Open Library, setlist.fm, MusicBrainz, Tavily.
 - Media experiences: page-turning reader (IIIF), lights-down player, channel surfing, show player, jukebox,
   play-now software, light table, TV News captions, comics. Wayback paused.
