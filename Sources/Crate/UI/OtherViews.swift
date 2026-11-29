@@ -33,6 +33,7 @@ struct DiscoverView: View {
                     } label: { Label("Surprise me", systemImage: "dice") }
                     .controlSize(.large)
                 }
+                if !library.watches.isEmpty { watchingShelf }
                 if !onThisDay.isEmpty { onThisDayShelf }
                 ForEach(Self.starters.indices, id: \.self) { i in
                     let kind = Self.starters[i].0
@@ -66,7 +67,38 @@ struct DiscoverView: View {
             .padding(24)
         }
         .background(Ambient(url: nil))
-        .task { if onThisDay.isEmpty { onThisDay = await Self.loadOnThisDay() } }
+        .task {
+            await library.refreshWatches()
+            if onThisDay.isEmpty { onThisDay = await Self.loadOnThisDay() }
+        }
+    }
+
+    /// Saved searches, with how many new uploads match since last time.
+    private var watchingShelf: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Watching", systemImage: "star").font(.headline)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 10)], spacing: 10) {
+                ForEach(library.watches) { w in
+                    Button { run(w.query) } label: {
+                        HStack {
+                            Text(w.query).lineLimit(2)
+                            Spacer()
+                            if w.newCount > 0 {
+                                Text("\(w.newCount) new").font(.caption.weight(.bold))
+                                    .padding(.horizontal, 8).padding(.vertical, 3)
+                                    .background(Theme.accent, in: Capsule()).foregroundStyle(.black)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(w.newCount > 0 ? Theme.accent : Theme.stroke))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
     }
 
     /// Live recordings made on today's date in past years.

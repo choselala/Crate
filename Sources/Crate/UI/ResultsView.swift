@@ -167,6 +167,7 @@ struct HeroView: View {
 /// What the app understood, as removable tokens. One click undoes a bad guess.
 struct PlanBar: View {
     @Environment(SearchEngine.self) private var engine
+    @Environment(Library.self) private var library
     let plan: SearchPlan
 
     var body: some View {
@@ -189,6 +190,22 @@ struct PlanBar: View {
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
+        }
+        .overlay(alignment: .trailing) {
+            let watched = library.isWatched(plan.phrase)
+            Button {
+                let lucene = plan.effectiveKinds.flatMap { plan.luceneQueries(for: $0) }
+                library.toggleWatch(query: plan.phrase, lucene: lucene, seen: engine.groups.flatMap { $0.members.map(\.id) })
+            } label: {
+                Label(watched ? "Watching" : "Watch", systemImage: watched ? "star.fill" : "star")
+                    .font(.callout)
+                    .foregroundStyle(watched ? Theme.accent : Color.secondary)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 12)
+            .help(watched ? "Stop watching this search" : "Watch this search — Discover will show new uploads that match")
         }
     }
 }

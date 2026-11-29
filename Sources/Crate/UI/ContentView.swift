@@ -70,6 +70,11 @@ struct ContentView: View {
                 if !q.isEmpty { run(q) }
             }
         }
+        .onChange(of: engine.isSearching) { _, searching in
+            if !searching, let p = engine.plan, library.isWatched(p.phrase) {
+                library.markSeen(p.phrase, ids: engine.groups.flatMap { $0.members.map(\.id) })
+            }
+        }
         .onChange(of: sidebar) { _, new in
             switch new {
             case .kind(let k): engine.kindFilter = k

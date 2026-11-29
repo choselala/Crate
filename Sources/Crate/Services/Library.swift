@@ -16,6 +16,17 @@ final class Library {
 
     private(set) var favorites: [Favorite] = []
     private(set) var history: [String] = []
+    private(set) var watches: [Watch] = []
+
+    /// A saved search Crate re-checks for new uploads.
+    struct Watch: Codable, Identifiable, Hashable {
+        var id: String { query.lowercased() }
+        var query: String
+        var lucene: [String]          // the archive queries the search ran
+        var seen: Set<String>         // identifiers already shown
+        var newCount = 0
+        var lastChecked: Date?
+    }
 
     private let dir: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -27,6 +38,7 @@ final class Library {
     init() {
         favorites = load("favorites.json") ?? []
         history = load("history.json") ?? []
+        watches = load("watches.json") ?? []
     }
 
     func isFavorite(_ id: String) -> Bool { favorites.contains { $0.id == id } }
@@ -44,6 +56,43 @@ final class Library {
     func removeFavorite(_ id: String) {
         favorites.removeAll { $0.id == id }
         save(favorites, "favorites.json")
+    }
+
+    func isWatched(_ query: String) -> Bool { watches.contains { $0.id == query.lowercased() } }
+
+    func toggleWatch(query: String, lucene: [String], seen: [String]) {
+        if let i = watches.firstIndex(where: { $0.id == query.lowercased() }) {
+            watches.remove(at: i)
+        } else {
+            watches.insert(Watch(query: query, lucene: lucene, seen: Set(seen), lastChecked: Date()), at: 0)
+            UsageJournal.shared.log("watch", ["q": query])
+        }
+        save(watches, "watches.json")
+    }
+
+    /// Asks archive.org for the newest uploads matching each watched search.
+    func refreshWatches() async {
+        let client = IAClient()
+        for i in watches.indices {
+            if let t = watches[i].lastChecked, Date().timeIntervalSince(t) < 3600, watches[i].newCount > 0 { continue }
+            var ids = Set<String>()
+            for q in watches[i].lucene.prefix(3) {
+                if let page = try? await client.advancedSearch(q, rows: 30, sort: "publicdate desc") {
+                    ids.formUnion(page.docs.map(\.id))
+                }
+            }
+            watches[i].newCount = ids.subtracting(watches[i].seen).count
+            watches[i].lastChecked = Date()
+        }
+        save(watches, "watches.json")
+    }
+
+    /// Opening a watched search marks what it shows as seen.
+    func markSeen(_ query: String, ids: [String]) {
+        guard let i = watches.firstIndex(where: { $0.id == query.lowercased() }) else { return }
+        watches[i].seen.formUnion(ids)
+        watches[i].newCount = 0
+        save(watches, "watches.json")
     }
 
     func remember(_ query: String) {
