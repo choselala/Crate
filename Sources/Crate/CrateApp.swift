@@ -47,6 +47,16 @@ struct CrateApp: App {
         }
         .windowToolbarStyle(.unified)
 
+        WindowGroup("Light Table", id: "lighttable", for: ImageTarget.self) { $target in
+            if let target { LightTableView(target: target).frame(minWidth: 720, minHeight: 520) }
+        }
+        .windowToolbarStyle(.unified)
+
+        WindowGroup("Software", id: "software", for: SoftwareTarget.self) { $target in
+            if let target { SoftwareView(target: target).frame(minWidth: 760, minHeight: 560) }
+        }
+        .windowToolbarStyle(.unified)
+
         Settings {
             SettingsView()
                 .environment(downloader)

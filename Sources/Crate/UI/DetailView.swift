@@ -50,22 +50,12 @@ struct DetailView: View {
                 Text(group.subtitle).foregroundStyle(.secondary)
                 Text(doc.id).font(.caption.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
                 HStack(spacing: 8) {
-                    if group.isPlayable {
-                        Button {
-                            openWindow(id: "player", value: PlayerTarget(queue: [group.playerItem(doc)]))
-                        } label: {
-                            Label(group.kind == .liveAudio || group.kind == .audio ? "Listen" : "Play",
-                                  systemImage: group.kind == .liveAudio || group.kind == .audio ? "headphones" : "play.fill")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .keyboardShortcut("p", modifiers: .command)
-                    }
-                    if group.kind == .texts {
-                        Button { read(doc) } label: { Label("Read", systemImage: "book") }
+                    if let exp = Experience.label(group.kind) {
+                        Button { Experience.open(group, doc, with: openWindow) } label: { Label(exp.0, systemImage: exp.1) }
                             .buttonStyle(.borderedProminent)
-                            .keyboardShortcut("r", modifiers: .command)
+                            .keyboardShortcut("p", modifiers: .command)
                     }
-                    if group.kind == .texts || group.isPlayable {
+                    if Experience.label(group.kind) != nil {
                         Button { Archive.open(doc, from: "detail") } label: {
                             Label("Open on archive.org", systemImage: "safari")
                         }

@@ -14,6 +14,7 @@ struct DiscoverView: View {
         (.audio, ["Old-time radio detective dramas", "1920s jazz 78s"]),
         (.texts, ["BYTE magazine 1983", "French computer magazines from the 80s", "\"type in this program\""]),
         (.software, ["MS-DOS adventure games", "Classic Mac games from the 1990s", "Amiga demos"]),
+        (.images, ["Old maps of Montréal", "NASA space photos", "Vintage travel posters"]),
     ]
 
     var body: some View {

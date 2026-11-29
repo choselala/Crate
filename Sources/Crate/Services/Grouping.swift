@@ -40,7 +40,7 @@ enum Grouper {
                 with: " ", options: .regularExpression))
             let isPeriodical = d.collections.contains { $0.lowercased().contains("magazine") || $0.lowercased().contains("periodical") || $0.lowercased().contains("newsletter") }
             return isPeriodical && !run.isEmpty ? "run|\(run)" : "text|\(d.id)"
-        case .video, .audio:
+        case .video, .audio, .images:
             return "\(d.kind.rawValue)|\(d.id)"
         }
     }
@@ -113,11 +113,12 @@ enum Ranker {
         let embedding = NLEmbedding.sentenceEmbedding(for: .english)
         let request = ([plan.phrase] + plan.keywords).joined(separator: " ")
         // Earlier keywords are the main subject; phrases must match whole.
-        var weighted: [(String, Double)] = plan.keywords.enumerated().map { ($1.lowercased(), 1 / (1 + 0.6 * Double($0))) }
-        weighted += plan.creators.map { ($0.lowercased(), 1.0) }
+        func fold(_ s: String) -> String { s.lowercased().folding(options: .diacriticInsensitive, locale: nil) }
+        var weighted: [(String, Double)] = plan.keywords.enumerated().map { (fold($1), 1 / (1 + 0.6 * Double($0))) }
+        weighted += plan.creators.map { (fold($0), 1.0) }
         let totalWeight = weighted.reduce(0) { $0 + $1.1 }
         // The request itself minus media words and years, e.g. "expo 67 footage" → "expo 67".
-        let core = plan.phrase.lowercased()
+        let core = fold(plan.phrase)
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty && !QueryPlanner.mediaWords.contains($0) && !(Int($0).map { $0 > 1800 } ?? false) }
             .joined(separator: " ")
@@ -126,7 +127,7 @@ enum Ranker {
             var g = g
             let d = g.best
             let text = ([d.title, d.creator] + d.subjects.prefix(8) + [String(d.description.prefix(300))]).joined(separator: " ")
-            let lowerText = text.lowercased()
+            let lowerText = fold(text)
 
             var why: [String] = []
             let hits = weighted.filter { lowerText.contains($0.0) }
@@ -154,6 +155,7 @@ enum Ranker {
                 if g.id.hasPrefix("run|") { g.score += 0.4; why.insert("Magazine run · \(g.copies) issues", at: 0) }
                 else { g.score -= 0.1 }
             }
+            if d.runsInBrowser { g.score += 0.3; why.insert("Plays right in Crate", at: 0) }
             if g.copies > 1 { why.append("\(g.copies) uploads grouped; showing the best copy") }
             if popularity > 0.6 { why.append("Widely downloaded") }
             g.why = why

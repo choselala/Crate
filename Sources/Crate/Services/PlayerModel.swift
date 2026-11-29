@@ -239,7 +239,7 @@ final class PlayerModel {
 }
 
 extension WorkGroup {
-    var isPlayable: Bool { kind != .texts && kind != .software }
+    var isPlayable: Bool { kind != .texts && kind != .software && kind != .images }
 
     /// A player queue entry; live shows carry their other recordings for the source switch.
     func playerItem(_ d: Doc? = nil) -> PlayerTarget.Item {

@@ -62,6 +62,15 @@ struct Doc: Identifiable, Hashable, Sendable {
 
     var isMatrix: Bool { (source + " " + id).lowercased().contains("matrix") || (source + " " + id).lowercased().contains("mtx") }
 
+    /// Software archive.org can run in the browser (its emulated software libraries).
+    var runsInBrowser: Bool {
+        kind == .software && collections.contains { c in
+            let l = c.lowercased()
+            return l.hasPrefix("softwarelibrary") || l.contains("internetarcade") || l.contains("consolelivingroom")
+                || l.hasPrefix("msdos_") || l.contains("_msdos") || l.contains("win3x") || l.contains("apple_ii")
+        }
+    }
+
     var hasH264: Bool { formats.contains { $0.lowercased().contains("h.264") || $0 == "MPEG4" } }
 
     /// Strips the HTML some uploaders put in descriptions.

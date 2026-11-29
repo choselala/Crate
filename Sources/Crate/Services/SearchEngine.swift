@@ -215,6 +215,9 @@ final class SearchEngine {
             if let pdf = byFormat({ $0.contains("pdf") }).max(by: { $0.size < $1.size }) { return [pdf] }
             if let epub = byFormat({ $0.contains("epub") }).first { return [epub] }
             return byFormat { $0.contains("comic book") || $0.contains("djvu") }.prefix(1).map { $0 }
+        case .images:
+            let pics = files.filter { f in ["jpeg", "jpg", "png", "tiff", "jpeg 2000"].contains { f.format.lowercased().contains($0) } && f.source == "original" }
+            return pics.max(by: { $0.size < $1.size }).map { [$0] } ?? []
         case .software:
             let originals = files.filter { $0.source == "original" }
             let archives = originals.filter { f in [".zip", ".iso", ".img", ".7z", ".dmg", ".adf", ".d64", ".dsk", ".rar"].contains { f.name.lowercased().hasSuffix($0) } }

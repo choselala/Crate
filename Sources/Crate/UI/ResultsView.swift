@@ -136,23 +136,16 @@ struct HeroView: View {
 
     @ViewBuilder
     private func actions(_ d: Doc) -> some View {
-                        if group.isPlayable {
-                            Button { openWindow(id: "player", value: PlayerTarget(queue: [group.playerItem(d)])) } label: {
-                                Label(group.kind == .liveAudio || group.kind == .audio ? "Listen" : "Play",
-                                      systemImage: group.kind == .liveAudio || group.kind == .audio ? "headphones" : "play.fill").padding(.horizontal, 6)
-                            }
-                            .buttonStyle(.borderedProminent).tint(Theme.accent)
-                        }
-                        if group.kind == .texts {
-                            Button { openWindow(id: "reader", value: ReaderTarget(identifier: d.id, title: d.title)) } label: {
-                                Label("Read", systemImage: "book").padding(.horizontal, 6)
+                        if let exp = Experience.label(group.kind) {
+                            Button { Experience.open(group, d, with: openWindow) } label: {
+                                Label(exp.0, systemImage: exp.1).padding(.horizontal, 6)
                             }
                             .buttonStyle(.borderedProminent).tint(Theme.accent)
                         }
                         Button { Archive.open(d, from: "hero") } label: {
                             Label("Open on archive.org", systemImage: "safari").padding(.horizontal, 6)
                         }
-                        .buttonStyle(.borderedProminent).tint(Theme.accent)
+                        .buttonStyle(.bordered)
                         Button { select() } label: { Label("Details", systemImage: "info.circle") }
                             .buttonStyle(.bordered)
                         Button { library.toggleFavorite(group) } label: {
@@ -248,6 +241,7 @@ struct ResultCard: View {
         case .texts: 3.0 / 4.0
         case .liveAudio, .audio: 1
         case .video, .software: 4.0 / 3.0
+        case .images: 1
         }
     }
 
@@ -275,6 +269,7 @@ struct ResultCard: View {
                         if group.copies > 1 { Badge(text: "×\(group.copies)") }
                         if group.kind == .liveAudio && group.best.isSoundboard { Badge(text: "SBD") }
                         if !group.best.snippets.isEmpty { Badge(text: "IN TEXT") }
+                        if group.best.runsInBrowser { Badge(text: "PLAYS") }
                     }
                     .padding(6)
                 }

@@ -1,7 +1,7 @@
 import Foundation
 
 enum MediaKind: String, CaseIterable, Identifiable, Codable, Hashable, Sendable {
-    case movies, video, liveAudio, audio, texts, software
+    case movies, video, liveAudio, audio, texts, software, images
 
     var id: String { rawValue }
 
@@ -13,6 +13,7 @@ enum MediaKind: String, CaseIterable, Identifiable, Codable, Hashable, Sendable 
         case .audio: "Audio"
         case .texts: "Books & magazines"
         case .software: "Software"
+        case .images: "Photos & maps"
         }
     }
 
@@ -24,6 +25,7 @@ enum MediaKind: String, CaseIterable, Identifiable, Codable, Hashable, Sendable 
         case .audio: "waveform"
         case .texts: "book"
         case .software: "desktopcomputer"
+        case .images: "photo.on.rectangle"
         }
     }
 
@@ -45,6 +47,7 @@ enum MediaKind: String, CaseIterable, Identifiable, Codable, Hashable, Sendable 
         case .audio: return "mediatype:audio"
         case .texts: return "mediatype:texts"
         case .software: return "mediatype:software"
+        case .images: return "mediatype:image"
         }
     }
 
@@ -57,6 +60,7 @@ enum MediaKind: String, CaseIterable, Identifiable, Codable, Hashable, Sendable 
         case "audio": return .audio
         case "texts": return .texts
         case "software": return .software
+        case "image": return .images
         default: return nil
         }
     }

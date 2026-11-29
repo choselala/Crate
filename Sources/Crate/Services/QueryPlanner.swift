@@ -8,7 +8,7 @@ struct QueryPlanner {
 
     @Generable
     struct Draft {
-        @Guide(description: "Which archive sections fit. Use only these words: movies (feature films), video (TV, home movies, clips, documentaries, news), liveAudio (concert recordings), audio (radio, 78s, music, podcasts), texts (books, magazines, zines, manuals), software (games, programs). Empty if unclear.")
+        @Guide(description: "Which archive sections fit. Use only these words: movies (feature films), video (TV, home movies, clips, documentaries, news), liveAudio (concert recordings), audio (radio, 78s, music, podcasts), texts (books, magazines, zines, manuals), software (games, programs), images (photos, maps, posters, postcards). Empty if unclear.")
         var kinds: [String]
         @Guide(description: "Short search keywords or quoted phrases describing the subject or title, in the language the items are likely catalogued in. 1 to 5 entries. Do not include years, media words or band/author names.")
         var keywords: [String]
@@ -74,13 +74,16 @@ struct QueryPlanner {
         "audio", "book", "books", "magazine", "magazines", "software", "program", "programs", "game", "games",
         "show", "shows", "live", "concert", "concerts", "episode", "episodes", "issue", "issues",
         "soundboard", "soundboards", "sbd", "audience",
+        "photo", "photos", "photograph", "photographs", "image", "images", "pictures",
     ]
 
     /// Trims, drops duplicates (any case), bare numbers and the years already captured.
     static func clean(_ words: [String], years: [Int]) -> [String] {
         var seen = Set<String>()
         var out: [String] = []
-        for w in words {
+        // The model sometimes packs several keywords into one string ("maps, Montréal, old").
+        let split = words.flatMap { $0.components(separatedBy: CharacterSet(charactersIn: ",;|/")) }
+        for w in split {
             let t = w.trimmingCharacters(in: .whitespacesAndNewlines)
             let key = t.lowercased()
             guard !t.isEmpty, !seen.contains(key) else { continue }
@@ -100,6 +103,7 @@ struct QueryPlanner {
         (.liveAudio, ["live", "concert", "concerts", "shows", "soundboard", "soundboards", "sbd", "gig", "bootleg"]),
         (.audio, ["radio", "78", "78rpm", "podcast", "audiobook", "album", "record", "vinyl"]),
         (.texts, ["book", "books", "magazine", "magazines", "zine", "zines", "manual", "comic", "comics", "issue", "pdf", "catalog", "catalogue"]),
+        (.images, ["photo", "photos", "photograph", "photographs", "map", "maps", "poster", "posters", "image", "images", "pictures", "postcard", "postcards"]),
         (.software, ["game", "games", "software", "dos", "ms-dos", "amiga", "c64", "commodore", "apple ii", "program", "programs", "shareware"]),
     ]
 

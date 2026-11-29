@@ -73,7 +73,13 @@ struct SearchPlan: Hashable, Sendable {
         }
         let base = filters.joined(separator: " AND ")
         let words = keywords.map(Self.escape).filter { !$0.isEmpty }
-            .map { $0.contains(" ") ? "\"\($0)\"" : $0 }
+            .map { w -> String in
+                let quoted = w.contains(" ") ? "\"\(w)\"" : w
+                // Catalogue entries are inconsistent about accents: search both spellings.
+                let plain = w.folding(options: .diacriticInsensitive, locale: nil)
+                guard plain != w else { return quoted }
+                return "(\(quoted) OR \(plain.contains(" ") ? "\"\(plain)\"" : plain))"
+            }
         guard !words.isEmpty else { return [base] }
         let strict = "(" + words.joined(separator: " AND ") + ") AND " + base
         let loose = "(" + words.joined(separator: " OR ") + ") AND " + base
