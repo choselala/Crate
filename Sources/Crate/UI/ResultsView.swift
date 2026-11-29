@@ -3,6 +3,7 @@ import AppKit
 
 struct ResultsView: View {
     @Environment(SearchEngine.self) private var engine
+    @Environment(\.openWindow) private var openWindow
     @Binding var selection: WorkGroup.ID?
     var showKind: (MediaKind) -> Void = { _ in }
 
@@ -58,6 +59,15 @@ struct ResultsView: View {
                 Label(kind.title, systemImage: kind.symbol).font(.title3.weight(.bold))
                 Text("\(total)").foregroundStyle(.secondary)
                 Spacer()
+                if kind == .video || kind == .audio {
+                    Button {
+                        openWindow(id: "player", value: PlayerTarget(queue: row.prefix(40).map { $0.playerItem() }, surf: true))
+                    } label: {
+                        Label(kind == .video ? "Channel surf" : "Play all", systemImage: kind == .video ? "tv" : "play.circle")
+                    }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .help(kind == .video ? "Play these back to back, like flipping channels (→ skips)" : "Play these one after another")
+                }
                 if total > row.count {
                     Button("See all") { showKind(kind) }.buttonStyle(.link).tint(Theme.accent)
                 }
@@ -126,6 +136,13 @@ struct HeroView: View {
 
     @ViewBuilder
     private func actions(_ d: Doc) -> some View {
+                        if group.isPlayable {
+                            Button { openWindow(id: "player", value: PlayerTarget(queue: [group.playerItem(d)])) } label: {
+                                Label(group.kind == .liveAudio || group.kind == .audio ? "Listen" : "Play",
+                                      systemImage: group.kind == .liveAudio || group.kind == .audio ? "headphones" : "play.fill").padding(.horizontal, 6)
+                            }
+                            .buttonStyle(.borderedProminent).tint(Theme.accent)
+                        }
                         if group.kind == .texts {
                             Button { openWindow(id: "reader", value: ReaderTarget(identifier: d.id, title: d.title)) } label: {
                                 Label("Read", systemImage: "book").padding(.horizontal, 6)

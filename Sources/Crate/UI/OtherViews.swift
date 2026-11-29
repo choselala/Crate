@@ -10,7 +10,7 @@ struct DiscoverView: View {
     static let starters: [(MediaKind, [String])] = [
         (.movies, ["Film noir from the 1940s", "Silent comedies", "1960s zombie horror, black and white", "Hitchcock’s British films"]),
         (.video, ["1950s TV commercials", "Home movies of Montréal", "Expo 67 footage"]),
-        (.liveAudio, ["Grateful Dead ’77 soundboards", "Phish 1995 soundboards", "Shows recorded in Montréal"]),
+        (.liveAudio, ["Grateful Dead ’77 soundboards", "Smashing Pumpkins live in the 90s", "Shows recorded in Montréal"]),
         (.audio, ["Old-time radio detective dramas", "1920s jazz 78s"]),
         (.texts, ["BYTE magazine 1983", "French computer magazines from the 80s", "\"type in this program\""]),
         (.software, ["MS-DOS adventure games", "Classic Mac games from the 1990s", "Amiga demos"]),

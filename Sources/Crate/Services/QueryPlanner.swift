@@ -73,6 +73,7 @@ struct QueryPlanner {
         "footage", "film", "films", "movie", "movies", "video", "videos", "recording", "recordings", "clip", "clips",
         "audio", "book", "books", "magazine", "magazines", "software", "program", "programs", "game", "games",
         "show", "shows", "live", "concert", "concerts", "episode", "episodes", "issue", "issues",
+        "soundboard", "soundboards", "sbd", "audience",
     ]
 
     /// Trims, drops duplicates (any case), bare numbers and the years already captured.

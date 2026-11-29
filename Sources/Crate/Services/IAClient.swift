@@ -90,7 +90,17 @@ struct IAClient: Sendable {
         var source: String      // "original" or "derivative"
         var length: String      // duration, when present
         var isPrivate: Bool     // stream-only / restricted
+        var title: String = ""  // track title, for audio
+        var track: String = ""  // track number, for audio
         var id: String { name }
+
+        /// Duration in seconds from "5921.34" or "01:38:41".
+        var seconds: Double? {
+            if let d = Double(length) { return d }
+            let parts = length.split(separator: ":").compactMap { Double($0) }
+            guard !parts.isEmpty else { return nil }
+            return parts.reduce(0) { $0 * 60 + $1 }
+        }
     }
 
     struct ItemMetadata: Sendable {
@@ -111,7 +121,9 @@ struct IAClient: Sendable {
                 size: Int64(f["size"]?.int ?? 0),
                 source: f["source"]?.string ?? "",
                 length: f["length"]?.string ?? "",
-                isPrivate: f["private"]?.string == "true"
+                isPrivate: f["private"]?.string == "true",
+                title: f["title"]?.string ?? "",
+                track: f["track"]?.string ?? ""
             )
         }
         return ItemMetadata(identifier: identifier, files: files, fields: json["metadata"]?.object ?? [:])

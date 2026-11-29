@@ -39,6 +39,14 @@ struct CrateApp: App {
         }
         .windowToolbarStyle(.unified)
 
+        WindowGroup("Player", id: "player", for: PlayerTarget.self) { $target in
+            if let target {
+                PlayerView(target: target)
+                    .frame(minWidth: 720, minHeight: 440)
+            }
+        }
+        .windowToolbarStyle(.unified)
+
         Settings {
             SettingsView()
                 .environment(downloader)
