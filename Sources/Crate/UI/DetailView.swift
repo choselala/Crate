@@ -47,7 +47,7 @@ struct DetailView: View {
                 Text(group.subtitle).foregroundStyle(.secondary)
                 Text(doc.id).font(.caption.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
                 HStack(spacing: 8) {
-                    Button { NSWorkspace.shared.open(doc.detailsURL) } label: {
+                    Button { Archive.open(doc, from: "detail") } label: {
                         Label("Open on archive.org", systemImage: "safari")
                     }
                     .buttonStyle(.borderedProminent)
@@ -100,7 +100,7 @@ struct DetailView: View {
                             }
                             Spacer()
                             if m.id == group.best.id { Text("best").font(.caption.weight(.semibold)).foregroundStyle(.tint) }
-                            Button { NSWorkspace.shared.open(m.detailsURL) } label: { Image(systemName: "arrow.up.right.square") }
+                            Button { Archive.open(m, from: "detail-copy") } label: { Image(systemName: "arrow.up.right.square") }
                                 .buttonStyle(.borderless).help("Open this copy on archive.org")
                         }
                         .padding(.horizontal, 10).padding(.vertical, 7)

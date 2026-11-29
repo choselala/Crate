@@ -35,6 +35,7 @@ final class Library {
         if let i = favorites.firstIndex(where: { $0.id == g.best.id }) {
             favorites.remove(at: i)
         } else {
+            UsageJournal.shared.log("favorite", ["id": g.best.id, "kind": g.kind.rawValue])
             favorites.insert(Favorite(id: g.best.id, title: g.title, subtitle: g.subtitle, kind: g.kind, added: Date()), at: 0)
         }
         save(favorites, "favorites.json")

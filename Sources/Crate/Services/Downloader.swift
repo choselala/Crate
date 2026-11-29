@@ -76,6 +76,7 @@ final class Downloader: NSObject {
             if FileManager.default.fileExists(atPath: dest.path) { try FileManager.default.removeItem(at: dest) }
             try FileManager.default.moveItem(at: tmp, to: dest)
             update(id) { $0.state = .done; $0.destination = dest; $0.received = max($0.received, $0.expected) }
+            UsageJournal.shared.log("download", ["id": job.identifier, "file": job.file, "ok": true])
         } catch {
             update(id) { $0.state = .failed(error.localizedDescription) }
         }

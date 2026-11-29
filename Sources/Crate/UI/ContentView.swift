@@ -8,6 +8,7 @@ struct ContentView: View {
     @Environment(SearchEngine.self) private var engine
     @Environment(Library.self) private var library
     @Environment(Downloader.self) private var downloader
+    @Environment(Updater.self) private var updater
     @State private var sidebar: SidebarItem? = .discover
     @State private var selection: WorkGroup.ID?
 
@@ -53,6 +54,18 @@ struct ContentView: View {
         .onSubmit(of: .search) { run(engine.text) }
         .safeAreaInset(edge: .bottom, spacing: 0) { ChyronBar() }
         .tint(Theme.accent)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { UpdateBadge() }
+        }
+        .task {
+            updater.start()
+            UsageJournal.shared.log("launch")
+            // After a one-click update, come back to the same search.
+            if let q = UserDefaults.standard.string(forKey: "resumeQuery") {
+                UserDefaults.standard.removeObject(forKey: "resumeQuery")
+                if !q.isEmpty { run(q) }
+            }
+        }
         .onChange(of: sidebar) { _, new in
             switch new {
             case .kind(let k): engine.kindFilter = k

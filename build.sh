@@ -1,10 +1,11 @@
 #!/bin/bash
 # Builds Crate.app into ./build
+#   Local:  ./build.sh  (or double-click build.command) — quits the running copy, rebuilds, reopens.
+#   CI:     CI=true CRATE_BUILD=<run number> ./build.sh — versioned release build, nothing opened.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# A running copy keeps its old code even after the bundle is replaced, so quit it first.
-if pgrep -x Crate >/dev/null; then
+if [ "${CI:-}" != "true" ] && pgrep -x Crate >/dev/null; then
   echo "▸ Quitting the running Crate…"
   osascript -e 'quit app "Crate"' >/dev/null 2>&1 || true
   sleep 1
@@ -20,10 +21,15 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/Crate" "$APP/Contents/MacOS/Crate"
 cp Support/Info.plist "$APP/Contents/Info.plist"
-BUILD_STAMP="$(date +%Y%m%d.%H%M)"
-/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_STAMP" "$APP/Contents/Info.plist"
-echo "→ version $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist") build $BUILD_STAMP"
+
+# Release builds are numbered by CI (0.1.<n>, build <n>); local builds are build 0, so any release counts as newer.
+BUILD="${CRATE_BUILD:-0}"
+BASE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
+if [ "$BUILD" != "0" ]; then VERSION="$BASE.$BUILD"; else VERSION="$BASE-dev"; fi
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
+echo "→ version $VERSION (build $BUILD)"
 codesign --force --deep --sign - "$APP" >/dev/null
 
 echo "✓ build/Crate.app"
-open "$APP"
+[ "${CI:-}" = "true" ] || open "$APP"

@@ -48,6 +48,7 @@ final class SearchEngine {
     }
 
     func toggle(_ f: Facet) {
+        UsageJournal.shared.log("facet", ["label": f.label, "on": !selectedFacets.contains(f), "q": plan?.phrase ?? ""])
         if let existing = selectedFacets.first(where: { $0.id == f.id }) { selectedFacets.remove(existing) }
         else { selectedFacets.insert(f) }
     }
@@ -73,6 +74,7 @@ final class SearchEngine {
     /// Re-runs with one token removed from the plan (no re-planning needed).
     func remove(_ token: SearchPlan.Token) {
         guard var p = plan else { return }
+        UsageJournal.shared.log("token_removed", ["q": p.phrase, "token": p.tokens.first { $0.0 == token }?.1 ?? token.id])
         p.remove(token)
         current?.cancel()
         current = Task { await execute(p, freshStatus: true) }
@@ -99,6 +101,8 @@ final class SearchEngine {
         status.say("\(jobs.count) archive queries\(wantsText ? " + full text" : "") in parallel")
 
         var byID: [String: Doc] = [:]
+        var relaxedUsed = false
+        let started = Date()
         await fanOut(jobs, wantsText: wantsText, plan: p, into: &byID)
         guard !Task.isCancelled else { return }
 
@@ -109,6 +113,7 @@ final class SearchEngine {
             if !relaxed.isEmpty {
                 status.addSteps(relaxed.count)
                 status.say("Only \(byID.count) matches — widening (any word, dates as a hint)")
+                relaxedUsed = true
                 await fanOut(relaxed, wantsText: false, plan: p, into: &byID)
             }
         }
@@ -123,6 +128,12 @@ final class SearchEngine {
         groups = ranked
         isSearching = false
         status.finish("Ranked \(ranked.count) results")
+        UsageJournal.shared.log(ranked.isEmpty ? "zero_results" : "search", [
+            "q": p.phrase, "planner": p.source, "tokens": p.tokens.map { $0.1 },
+            "kinds": p.effectiveKinds.map(\.rawValue), "items": docs.count, "results": ranked.count,
+            "relaxed": relaxedUsed, "secs": (Date().timeIntervalSince(started) * 10).rounded() / 10,
+            "top": ranked.prefix(5).map { $0.title },
+        ])
     }
 
     /// Runs archive queries in parallel, merging into `byID` and updating the chyron as each answers.

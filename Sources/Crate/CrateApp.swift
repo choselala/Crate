@@ -6,6 +6,7 @@ struct CrateApp: App {
     @State private var engine = SearchEngine()
     @State private var library = Library()
     @State private var downloader = Downloader()
+    @State private var updater = Updater()
 
     init() {
         NSApplication.shared.setActivationPolicy(.regular)
@@ -18,6 +19,7 @@ struct CrateApp: App {
                 .environment(engine)
                 .environment(library)
                 .environment(downloader)
+                .environment(updater)
                 .frame(minWidth: 1040, minHeight: 660)
         }
         .windowToolbarStyle(.unified)

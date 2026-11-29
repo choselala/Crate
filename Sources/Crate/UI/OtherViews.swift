@@ -239,6 +239,7 @@ struct SettingsView: View {
     @Environment(Downloader.self) private var downloader
     @AppStorage("useAI") private var useAI = true
     @AppStorage("rowsPerQuery") private var rows = 100
+    @AppStorage("usageJournal") private var journal = true
     @State private var debugText = ""
 
     var body: some View {
@@ -260,6 +261,11 @@ struct SettingsView: View {
                         Button("Choose…") { pickFolder() }
                     }
                 }
+            }
+            Section("Getting better over time") {
+                Toggle("Keep a local usage journal", isOn: $journal)
+                Text("Searches, chips you remove and items you open are noted in Downloads/Crate/usage. Scheduled maintenance reads it to make small improvements, delivered as one-click updates.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Debug") {
                 Button("Show last full-text response") { debugText = DebugLog.shared.dump("fts") }

@@ -1,0 +1,55 @@
+name: Build
+
+# main → build, zip and publish a release the app offers as a one-click update.
+# auto/** (scheduled improvement branches) and PRs → build only, as a check before merging.
+on:
+  push:
+    branches: [main, "auto/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest Xcode on the runner
+        run: |
+          XC=$(ls -d /Applications/Xcode*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          swift --version
+          sw_vers
+
+      - name: Build Crate.app
+        env:
+          CI: "true"
+          CRATE_BUILD: ${{ github.run_number }}
+        run: ./build.sh
+
+      - name: Zip
+        run: ditto -c -k --keepParent build/Crate.app Crate.zip
+
+      - name: Publish release (main only)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/Crate.app/Contents/Info.plist)
+          NOTES=$(git log -1 --pretty=%B | head -20)
+          gh release create "v${VER}" Crate.zip --title "Crate ${VER}" --notes "$NOTES"
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref != 'refs/heads/main'
+        with:
+          name: Crate
+          path: Crate.zip
+          retention-days: 7

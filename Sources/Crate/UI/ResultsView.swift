@@ -75,7 +75,7 @@ struct ResultsView: View {
     private func card(_ g: WorkGroup) -> some View {
         ResultCard(group: g, selected: selection == g.id)
             .onTapGesture { selection = g.id }
-            .simultaneousGesture(TapGesture(count: 2).onEnded { NSWorkspace.shared.open(g.best.detailsURL) })
+            .simultaneousGesture(TapGesture(count: 2).onEnded { Archive.open(g.best, from: "card-doubleclick") })
     }
 }
 
@@ -125,7 +125,7 @@ struct HeroView: View {
 
     @ViewBuilder
     private func actions(_ d: Doc) -> some View {
-                        Button { NSWorkspace.shared.open(d.detailsURL) } label: {
+                        Button { Archive.open(d, from: "hero") } label: {
                             Label("Open on archive.org", systemImage: "safari").padding(.horizontal, 6)
                         }
                         .buttonStyle(.borderedProminent).tint(Theme.accent)
@@ -261,7 +261,7 @@ struct ResultCard: View {
         }
         .contentShape(Rectangle())
         .contextMenu {
-            Button("Open on archive.org") { NSWorkspace.shared.open(group.best.detailsURL) }
+            Button("Open on archive.org") { Archive.open(group.best, from: "card-menu") }
             Button("Copy Link") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(group.best.detailsURL.absoluteString, forType: .string)
