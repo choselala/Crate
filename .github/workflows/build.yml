@@ -5,6 +5,7 @@ name: Build
 on:
   push:
     branches: [main, "auto/**"]
+    paths-ignore: [".maintenance/**", "**.md"]
   pull_request:
   workflow_dispatch:
 
