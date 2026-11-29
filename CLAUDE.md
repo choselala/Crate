@@ -53,7 +53,21 @@ Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (ad-h
   2026-12-20; "Crate monthly tune-up" 04:13 on the 1st from 2026-12-21. Both follow `.maintenance/RUNBOOK.md`.
 - The ~/Downloads/Crate folder is the owner's local build copy; the repo is the source of truth.
 
+## In-app experiences (2026-11-29, v0.1.4 → 0.1.11)
+- `Experience` (UI/OpenHelpers.swift) maps each kind to its window: Play/Listen → `PlayerView` (AVPlayerView, PiP,
+  resume per item, filmstrip from `.thumbs/`, channel surf = queue + autoplay; audio = AVQueuePlayer setlist with
+  SBD/AUD source switch keeping track+time), Read → `ReaderView` (IIIF manifest pages, spreads, page-turn, strip;
+  magazine runs show a cover wall by year in Detail), Play now → `SoftwareView` (archive.org/embed in WKWebView on
+  click, screenshots, manual lookup), View → `LightTableView` (+ `ZoomView`) for the Photos & maps kind (mediatype:image).
+- Discover has an "On this day" shelf (etree shows recorded on today's date, one per band).
+- TMDB (posters/titles for top films) and Tavily (web search of archive.org) run when keys exist; keys live in
+  Application Support/Crate/keys.json (not the keychain: re-signed updates would re-prompt). On first launch Crate
+  tries a one-time import from the login keychain (Retitle saved both) — macOS asks the owner once.
+- Device sync gotcha: the first `device_commit_files` after a pause often lands stale — commit twice, verify md5.
+- Faster loop when the Mac isn't needed: push to `auto/<date>-session`, wait for the Actions build, then
+  `git push origin auto/…:main` to release, and install via the app's Update button.
+
 ## Next (agreed with owner)
 - Extra sources: TMDB (key in Retitle's Keychain), Wikidata P724, Open Library, setlist.fm, MusicBrainz, Tavily.
-- Media experiences: page-turning reader (IIIF), lights-down player, channel surfing, show player, jukebox,
-  play-now software, light table, TV News captions, comics. Wayback paused.
+- Still to do: TV News Archive caption search with jump-to-moment; panel-by-panel comics; Wikidata P724 /
+  Open Library / MusicBrainz / setlist.fm cross-referencing; 78s jukebox polish (label art). Wayback paused.
