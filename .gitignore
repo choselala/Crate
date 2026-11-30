@@ -6,3 +6,5 @@ build.log
 # Never commit API keys or tokens
 Secrets*.json
 *.env
+keys.local.json
+usage/

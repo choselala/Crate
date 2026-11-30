@@ -67,6 +67,32 @@ Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (ad-h
 - Faster loop when the Mac isn't needed: push to `auto/<date>-session`, wait for the Actions build, then
   `git push origin auto/…:main` to release, and install via the app's Update button.
 
+## Added 2026-11-29 evening (v0.1.14+)
+- **Exact search:** `"quoted phrases"` and `-exclusions` are parsed before the model (QueryPlanner.extractExact);
+  `SearchPlan.phrases` are required in every Lucene variant (also the widened pass), `excludes` become `NOT (…)`.
+- **Net (Services/Net.swift):** every request (archive, TMDB, OMDb, Tavily, Wikidata, MusicBrainz, Open Library,
+  setlist.fm) goes through `Net.shared`: honest User-Agent, per-host rates (`Net.rates`), 429/503 back-off with
+  Retry-After, host pause after repeated refusals, bot-check detection (HTML challenge where JSON expected → pause
+  30 min, never retry), disk cache (`cacheFor:`) in ~/Library/Caches/Crate/net, in-flight de-dupe. Pushback is
+  journaled as `net_pushback`. Settings → Debug → Network health. Images still use URLSession.shared.
+- **Account + lending (Services/Account.swift, UI/AccountViews.swift):** sign-in = archive.org's real login page
+  in a WKWebView on `WKWebsiteDataStore.default()` (persistent, survives updates); signed in when cookies
+  `logged-in-user` + `logged-in-sig` exist. Loans via `https://archive.org/services/loans/loan/` (POST
+  action=browse_book | borrow_book | return_loan, GET action=availability) with those cookies; local loans.json.
+  `Doc.lending` (.free/.borrowable/.restricted from collections inlibrary/lendinglibrary/browserlending/printdisabled).
+  Lending books open `LendingReaderView` (borrow → archive.org's own BookReader in a WebPage, Return in toolbar).
+  Google sign-in is blocked by Google inside embedded webviews; "Email me a code" works. Sign-in is a Window ("signin").
+- **Films:** `enrichFilms()` — Wikidata P724→P345 (one batched SPARQL), TMDB find/search + details (runtime,
+  imdb_id), OMDb rating; upload length from `runtime` field or file lengths; `FilmRole.judge` (±max(8 min,12%) =
+  full film). Trailers/newsreels/clips get their own shelf. IMDbBadge on cards/hero/detail.
+- **Filter rows:** rows per kind in Services/Filters.swift (fixed), pill rules in Model/FilterRules.swift (data the
+  tune-ups extend), one pick per row (`engine.picks`), counts exclude their own row, fetch-more via `Filters.lucene`
+  when < 12 left. "Themes" row from ThemeMaker (Foundation Models, subjects → 3–6 themes).
+- **Cross-checks** (detail panel, on open only): Open Library page count vs imagecount, MusicBrainz track count,
+  setlist.fm (needs key), Wikidata P724 label/platform/date.
+- **Keys:** keys.json in Application Support (tmdb, tavily, omdb, setlistfm). Hand-off file
+  `~/Downloads/Crate/keys.local.json` (gitignored) is imported at launch and deleted. Keychain import is tried once per key name.
+
 ## Next (agreed with owner)
 - Extra sources: TMDB (key in Retitle's Keychain), Wikidata P724, Open Library, setlist.fm, MusicBrainz, Tavily.
 - Still to do: TV News Archive caption search with jump-to-moment; panel-by-panel comics; Wikidata P724 /

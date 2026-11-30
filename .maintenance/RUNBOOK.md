@@ -4,8 +4,10 @@ Goal: make Crate feel a little better each run — evolution, not revolution. To
 
 ## Inputs
 - Usage journal on the owner's MacBook: `~/Downloads/Crate/usage/usage-YYYY-MM.jsonl` (one JSON per line:
-  `t` ISO time, `v` app version, `e` event: launch, search, zero_results, token_removed, facet, open_web,
-  favorite, download; search events carry q, planner, tokens, kinds, items, results, relaxed, secs, top).
+  `t` ISO time, `v` app version, `e` event: launch, search, zero_results, token_removed, filter, open_web,
+  favorite, download, borrow, return, sign_in, net_pushback; search events carry q, planner, tokens, kinds,
+  items, results, relaxed, secs, top; filter events carry row, pill, on, left; net_pushback carries host, code
+  (429/503 = slowed, 403 = refused, -1 = bot-check page), and running counts).
 - `.maintenance/state.json` — `{"lastEvent": "<ISO time of the last journal line already studied>"}`.
 - `CLAUDE.md` — architecture and conventions.
 
@@ -14,6 +16,18 @@ Goal: make Crate feel a little better each run — evolution, not revolution. To
 - token_removed → that token kind is often wrong (e.g. creators, years, kinds) → tighten the planner for it.
 - searches never followed by open_web / favorite → ranking or grouping missed (Ranker, Grouper).
 - secs > 8 → too many queries; trim variants or rows.
+- **Block health (check every run, first):** any `net_pushback` lines since lastEvent →
+  lower that host's rate in `Net.rates` (Services/Net.swift) by about a third, or add/extend a disk cache
+  (`cacheFor:`) for the request that triggered it. A bot-check (-1) on any host → never add retries or disguise
+  the client; find which request caused it and make it rarer or cached. Then one test request per service with
+  the app's User-Agent (archive.org advancedsearch, Wikidata SPARQL, MusicBrainz, Open Library; skip keyed ones)
+  and note any non-200 in LOG.md. Never rotate IPs, spoof browsers or solve captchas.
+- **Filter rows (Model/FilterRules.swift is a data table):** filter events where the picked pill is "Other",
+  or `left` was 0, show missing rules. Add at most 3 rules or pretty collection names per run. Fresh-eyes pass,
+  about weekly: run 3 sample searches per kind against advancedsearch (rows=100, fl[]=collection,subject,format),
+  find collections with ≥10 hits that have no rule or pretty name, and add the best one or two. Never remove a
+  rule the owner has clicked in the journal. Row definitions per kind live in Services/Filters.swift; change those
+  only if a row is never used for a month (then hide it) — no new rows without a clear signal.
 - Repeated themes in queries → add or refresh a Discover starter (DiscoverView.starters).
 - Monthly only: check Apple's Foundation Models docs/release notes for new on-device capabilities worth adopting
   (context size, tools, semantic search), and adopt one only if it is small and safe.
