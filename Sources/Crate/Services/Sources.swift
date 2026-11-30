@@ -95,11 +95,15 @@ enum Wikidata {
         guard !clean.isEmpty else { return [:] }
         let values = clean.map { "\"\($0)\"" }.joined(separator: " ")
         let sparql = "SELECT ?ia ?imdb WHERE { VALUES ?ia { \(values) } ?item wdt:P724 ?ia . ?item wdt:P345 ?imdb . }"
-        var c = URLComponents(string: "https://query.wikidata.org/sparql")!
-        c.queryItems = [URLQueryItem(name: "query", value: sparql), URLQueryItem(name: "format", value: "json")]
-        var req = URLRequest(url: c.url!)
+        // POST: a page of identifiers makes the query too long for a URL.
+        var req = URLRequest(url: URL(string: "https://query.wikidata.org/sparql")!)
+        req.httpMethod = "POST"
+        var body = URLComponents()
+        body.queryItems = [URLQueryItem(name: "query", value: sparql), URLQueryItem(name: "format", value: "json")]
+        req.httpBody = body.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         req.setValue("application/sparql-results+json", forHTTPHeaderField: "Accept")
-        req.timeoutInterval = 20
+        req.timeoutInterval = 25
         guard let json = try? await Net.shared.json(req, cacheFor: 14 * .day) else { return [:] }
         var out: [String: String] = [:]
         for b in json["results"]?["bindings"]?.array ?? [] {

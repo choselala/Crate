@@ -35,7 +35,7 @@ actor Net {
         "openlibrary.org": 3, "api.setlist.fm": 1.5, "api.github.com": 1,
     ]
 
-    struct Health: Sendable { var ok = 0, slowed = 0, refused = 0, failed = 0, botChecks = 0 }
+    struct Health: Sendable { var ok = 0, slowed = 0, refused = 0, failed = 0, botChecks = 0, lastError = "" }
 
     private var nextSlot: [String: Date] = [:]
     private var pausedUntil: [String: Date] = [:]
@@ -92,6 +92,7 @@ actor Net {
             if h.slowed > 0 { line += " · \(h.slowed) slowed" }
             if h.refused > 0 { line += " · \(h.refused) refused" }
             if h.failed > 0 { line += " · \(h.failed) failed" }
+            if !h.lastError.isEmpty { line += " (last: \(h.lastError))" }
             if h.botChecks > 0 { line += " · \(h.botChecks) bot checks" }
             if let p = pausedUntil[host], p > Date() { line += " · paused \(Int(p.timeIntervalSinceNow)) s" }
             return line
@@ -112,7 +113,7 @@ actor Net {
             do {
                 (data, resp) = try await session.data(for: request)
             } catch {
-                bump(host) { $0.failed += 1 }
+                bump(host) { $0.failed += 1; $0.lastError = (error as? URLError).map { "network \($0.code.rawValue)" } ?? "network" }
                 if attempt < 2, (error as? URLError)?.code == .timedOut || (error as? URLError)?.code == .networkConnectionLost {
                     try await Task.sleep(for: .seconds(delay)); delay *= 2; continue
                 }
@@ -143,7 +144,7 @@ actor Net {
                 throw NetError.paused(host, Int(wait))
             }
             if code == 403 {
-                bump(host) { $0.refused += 1 }
+                bump(host) { $0.refused += 1; $0.lastError = "HTTP 403" }
                 journal(host, code)
                 if Self.looksLikeBotCheck(data, http, expectingJSON: true) { return try tripBotCheck(host) }
                 strikes[host, default: 0] += 1
@@ -151,10 +152,11 @@ actor Net {
                 throw NetError.http(code, host)
             }
             if code >= 500, attempt < 2 {
-                bump(host) { $0.failed += 1 }
+                bump(host) { $0.failed += 1; $0.lastError = "HTTP \(code)" }
                 try await Task.sleep(for: .seconds(delay)); delay *= 2; continue
             }
-            bump(host) { $0.failed += 1 }
+            bump(host) { $0.failed += 1; $0.lastError = "HTTP \(code)" }
+            if code == 401 || code == 432 || code == 402 { journal(host, code) }
             throw NetError.http(code, host)
         }
         throw NetError.http(0, host)
