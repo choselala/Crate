@@ -96,6 +96,8 @@ struct QueryPlanner {
             guard !t.isEmpty, !seen.contains(key) else { continue }
             if let n = Int(t), years.contains(n) { continue }
             if mediaWords.contains(key) { continue }
+            // The model sometimes echoes section names ("texts", "liveAudio") as keywords.
+            if MediaKind.allCases.contains(where: { $0.rawValue.lowercased() == key || $0.title.lowercased() == key }) || key == "text" { continue }
             seen.insert(key)
             out.append(t)
         }
