@@ -3,10 +3,12 @@
 #   Local:  ./build.sh  (or double-click build.command) — quits the running copy, rebuilds, reopens.
 #   CI:     CI=true CRATE_BUILD=<run number> ./build.sh — versioned release build, nothing opened.
 set -euo pipefail
-# Sign with the stable local certificate when this Mac has it, so Keychain "Always Allow"
-# survives rebuilds (ad-hoc signatures change every build). Falls back to ad-hoc (e.g. CI).
+# Sign with this Mac's Apple Development identity so Keychain "Always Allow" and Little Snitch
+# rules survive rebuilds: ad-hoc and self-signed builds are tied to each build's cdhash, a Team ID
+# is not. Falls back to ad-hoc when there's no such identity (e.g. CI).
 SIGN_ID="-"
-case "$(security find-identity -p codesigning 2>/dev/null)" in *'"Local Code Signing"'*) SIGN_ID="Local Code Signing";; esac
+DEV_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development:/{print $2; exit}' || true)"
+[ -n "$DEV_ID" ] && SIGN_ID="$DEV_ID"
 cd "$(dirname "$0")"
 
 if [ "${CI:-}" != "true" ] && pgrep -x Crate >/dev/null; then
