@@ -23,7 +23,7 @@ final class Downloader: NSObject {
 
     private(set) var folder: URL = {
         if let p = UserDefaults.standard.string(forKey: "downloadFolder") { return URL(fileURLWithPath: p) }
-        return FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].appendingPathComponent("Crate")
+        return FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].appendingPathComponent("Crate Downloads")
     }()
 
     func setFolder(_ url: URL) {
