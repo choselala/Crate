@@ -134,7 +134,10 @@ Personal macOS Swift app that searches archive.org better than its site (archive
 - Keep a short "Status / Next steps" section at the bottom of this file up to date at the end of each session, so the next session (or the Claude chat) can pick up where you left off.
 
 ## Status / Next steps
-- **Status (2026-11-30):** `main` @ 5ef85b1+, last local build EXIT 0 (2026-11-30; needs `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` while xcode-select points at CommandLineTools). Recent: downloads folder moved to
+- **Status (2026-11-30):** code @ 47ecb49 (later commits are CLAUDE.md only), latest release v0.1.31. Local build
+  EXIT 0, no errors or warnings; app opens normally to Discover (Watching shelf, On this day, starters). On a Mac whose
+  xcode-select points at CommandLineTools, build with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`
+  (not needed where xcode-select already points at Xcode). Recent: downloads folder moved to
   `~/Downloads/Crate Downloads`, history clearing, sign-in pop-up window, clearer network diagnostics.
   Daily tune-ups run until 2026-12-20 (`.maintenance/LOG.md`), then monthly.
 - **Next:** TV News Archive caption search (jump-to-moment); panel-by-panel comics; 78s jukebox label art;
@@ -142,7 +145,7 @@ Personal macOS Swift app that searches archive.org better than its site (archive
 
 <!-- repo-workflow -->
 ## Repo workflow (GitHub is the source of truth)
-- Canonical copy: `~/Developer/Crate` on both Macs (M4 Pro and MacBook Pro M5), remote `github.com/choselala/Crate` (private). Old Downloads copies are archived; never work from them.
+- Canonical copy: `~/Developer/Crate` on both Macs (M4 Pro and MacBook Pro M5), remote `github.com/choselala/Crate` (public on purpose; no secrets). Old Downloads copies are archived; never work from them.
 - Start of every session: `git pull --ff-only`. If it fails, stop and tell the user.
 - End of every session (or after any working milestone): commit with a clear message and `git push`, then update "Status / Next steps" below.
 - Never commit API keys, personal data (.sqlite, downloads) or build output; keep .gitignore current.
