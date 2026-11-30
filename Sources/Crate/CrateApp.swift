@@ -29,6 +29,13 @@ struct CrateApp: App {
                     .keyboardShortcut(".", modifiers: .command)
                     .disabled(!engine.isSearching)
             }
+            CommandGroup(after: .newItem) {
+                Button("Show Downloads Folder") {
+                    try? FileManager.default.createDirectory(at: downloader.folder, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(downloader.folder)
+                }
+                .keyboardShortcut("l", modifiers: [.command, .option])
+            }
         }
 
         WindowGroup("Reader", id: "reader", for: ReaderTarget.self) { $target in
