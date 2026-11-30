@@ -56,6 +56,7 @@ struct WebPage: NSViewRepresentable {
         }
         let v = WKWebView(frame: .zero, configuration: cfg)
         v.navigationDelegate = context.coordinator
+        v.uiDelegate = context.coordinator
         v.allowsBackForwardNavigationGestures = true
         v.load(URLRequest(url: url))
         return v
@@ -63,10 +64,32 @@ struct WebPage: NSViewRepresentable {
 
     func updateNSView(_ v: WKWebView, context: Context) {}
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         let onLoad: (WKWebView) -> Void
+        private var popups: [NSWindow] = []
         init(onLoad: @escaping (WKWebView) -> Void) { self.onLoad = onLoad }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { onLoad(webView) }
+
+        /// Pop-ups (e.g. "Sign in with Google") open in a small window that keeps its link to the page.
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                     for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            let popup = WKWebView(frame: NSRect(x: 0, y: 0, width: 520, height: 680), configuration: configuration)
+            popup.uiDelegate = self
+            popup.navigationDelegate = self
+            let w = NSWindow(contentRect: popup.frame, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+            w.title = "Sign in"
+            w.contentView = popup
+            w.isReleasedWhenClosed = false
+            w.center()
+            w.makeKeyAndOrderFront(nil)
+            popups.append(w)
+            return popup
+        }
+
+        func webViewDidClose(_ webView: WKWebView) {
+            popups.filter { $0.contentView === webView }.forEach { $0.close() }
+            popups.removeAll { $0.contentView === webView }
+        }
     }
 }
 
