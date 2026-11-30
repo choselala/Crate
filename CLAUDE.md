@@ -142,6 +142,7 @@ Personal macOS Swift app that searches archive.org better than its site (archive
   Daily tune-ups run until 2026-12-20 (`.maintenance/LOG.md`), then monthly.
 - **Next:** TV News Archive caption search (jump-to-moment); panel-by-panel comics; 78s jukebox label art;
   keep `Net.rates` honest if `net_pushback` shows up. Wayback stays paused.
+- **2026-11-30 signing:** builds are signed with the Apple Development identity (Team ID WM293Z6C4D) via `SIGN_ID` in the build script, so Keychain "Always Allow" and Little Snitch rules survive rebuilds. The proof test (the `stable-app-signing` skill) passed: no prompts after real rebuilds. Added File ▸ Show Downloads Folder (⌥⌘L). The commits are local-only until the user OKs a push (a push ships a release); CI releases stay ad-hoc signed.
 
 <!-- repo-workflow -->
 ## Repo workflow (GitHub is the source of truth)
