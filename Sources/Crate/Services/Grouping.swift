@@ -181,26 +181,3 @@ enum Ranker {
         .sorted { $0.score > $1.score }
     }
 }
-
-/// Refine chips built from whatever is on screen.
-enum FacetBuilder {
-    static func facets(for docs: [Doc], kind: MediaKind?) -> [Facet] {
-        var out: [Facet] = []
-        func top(_ field: Facet.Field, _ values: [String], limit: Int, label: (String) -> String = { $0 }) {
-            let counts = Dictionary(values.map { ($0, 1) }, uniquingKeysWith: +)
-            out += counts.sorted { $0.value > $1.value }.prefix(limit)
-                .filter { $0.value > 1 }
-                .map { Facet(field: field, value: $0.key, label: label($0.key), count: $0.value) }
-        }
-        if kind == .liveAudio {
-            let s = docs.map { $0.isSoundboard ? "sbd" : $0.isMatrix ? "matrix" : "aud" }
-            top(.source, s, limit: 3) { ["sbd": "Soundboard", "matrix": "Matrix", "aud": "Audience"][$0] ?? $0 }
-        }
-        top(.decade, docs.compactMap { $0.year.map { String($0 / 10 * 10) } }, limit: 6) { "\($0)s" }
-        let interesting: Set<String> = ["h.264", "MPEG4", "h.264 HD", "512Kb MPEG4", "Text PDF", "EPUB", "Flac", "24bit Flac", "VBR MP3", "ZIP", "ISO Image", "Comic Book RAR", "Comic Book ZIP"]
-        top(.format, docs.flatMap { $0.formats.filter { interesting.contains($0) } }, limit: 5) { "Has \($0)" }
-        top(.collection, docs.flatMap { $0.collections }.filter { !$0.hasPrefix("fav-") && $0 != "opensource" && $0 != "community" }, limit: 6)
-        top(.language, docs.flatMap(\.languages), limit: 4)
-        return out
-    }
-}

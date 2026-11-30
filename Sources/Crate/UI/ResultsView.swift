@@ -5,7 +5,7 @@ struct ResultsView: View {
     @Environment(SearchEngine.self) private var engine
     @Environment(\.openWindow) private var openWindow
     @Binding var selection: WorkGroup.ID?
-    var showKind: (MediaKind) -> Void = { _ in }
+    var showKind: (MediaKind?) -> Void = { _ in }
 
     private let cardWidth: CGFloat = 168
 
@@ -17,7 +17,7 @@ struct ResultsView: View {
                 if let plan = engine.plan {
                     VStack(alignment: .leading, spacing: 0) {
                         PlanBar(plan: plan)
-                        FacetBar()
+                        FilterRows(showKind: showKind)
                     }
                 }
                 if items.isEmpty {
@@ -242,34 +242,61 @@ struct TokenChip: Identifiable {
     var id: String { token.id }
 }
 
-/// Click-to-refine chips computed from the results on screen. Instant, no new query.
-struct FacetBar: View {
+/// RARBG-style filter rows: a label on the left, one choice per row, live counts. Instant; no new query
+/// unless a choice leaves too few results, then Crate fetches more that match it.
+struct FilterRows: View {
     @Environment(SearchEngine.self) private var engine
+    var showKind: (MediaKind?) -> Void
 
     var body: some View {
-        let facets = engine.facets
-        if !facets.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    Image(systemName: "line.3.horizontal.decrease").foregroundStyle(.secondary)
-                    ForEach(facets) { f in
-                        let on = engine.selectedFacets.contains(f)
-                        Button { engine.toggle(f) } label: {
-                            HStack(spacing: 4) {
-                                Text(f.label)
-                                if f.count > 0 { Text("\(f.count)").foregroundStyle(.secondary) }
+        let rows = engine.filterRows
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(rows) { row in
+                    HStack(alignment: .center, spacing: 10) {
+                        Text(row.label.uppercased())
+                            .font(.caption.weight(.semibold)).tracking(0.6)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 92, alignment: .leading)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(row.pills) { pill in pillButton(row, pill) }
                             }
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .background(on ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.raised), in: Capsule())
-                            .foregroundStyle(on ? AnyShapeStyle(Color.black) : AnyShapeStyle(.primary))
                         }
-                        .buttonStyle(.plain)
                     }
                 }
-                .font(.callout)
-                .padding(.horizontal, 16).padding(.bottom, 8)
+                if !engine.picks.isEmpty || engine.fetchingMore {
+                    HStack {
+                        if engine.fetchingMore { ProgressView().controlSize(.small); Text("Fetching more…").font(.caption).foregroundStyle(.secondary) }
+                        Spacer()
+                        if !engine.picks.isEmpty {
+                            Button("Clear filters") { engine.clearPicks() }.buttonStyle(.link).font(.caption)
+                        }
+                    }
+                }
             }
+            .padding(.horizontal, 16).padding(.vertical, 8)
         }
+    }
+
+    private func pillButton(_ row: FilterRowModel, _ pill: FilterPill) -> some View {
+        let on = row.id == "category" ? engine.kindFilter?.rawValue == pill.value : engine.picks[row.id] == pill.value
+        return Button {
+            if row.id == "category" { showKind(on ? nil : MediaKind(rawValue: pill.value)) }
+            else { withAnimation(.snappy) { engine.pick(row.id, pill.value) } }
+        } label: {
+            HStack(spacing: 5) {
+                if row.id == "themes" { Image(systemName: "apple.intelligence").font(.caption2) }
+                Text(pill.label)
+                Text("\(pill.count)").font(.caption.monospacedDigit()).opacity(0.6)
+            }
+            .font(.callout.weight(on ? .semibold : .regular))
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(on ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.raised), in: Capsule())
+            .foregroundStyle(on ? AnyShapeStyle(Color.black) : AnyShapeStyle(.primary))
+        }
+        .buttonStyle(.plain)
+        .help(row.id == "themes" ? "Theme suggested by Apple Intelligence from these results" : on ? "Click again to clear" : "Show only \(pill.label)")
     }
 }
 

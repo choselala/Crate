@@ -34,7 +34,7 @@ struct ContentView: View {
             Group {
                 switch sidebar ?? .discover {
                 case .discover: DiscoverView(run: run)
-                case .all, .kind: ResultsView(selection: $selection, showKind: { sidebar = .kind($0) })
+                case .all, .kind: ResultsView(selection: $selection, showKind: { k in sidebar = k.map { .kind($0) } ?? .all })
                 case .favorites: FavoritesView()
                 case .downloads: DownloadsView()
                 case .history: HistoryView(run: run)
@@ -84,7 +84,7 @@ struct ContentView: View {
             case .all: engine.kindFilter = nil
             default: break
             }
-            engine.selectedFacets = []
+            engine.clearPicks()
         }
     }
 

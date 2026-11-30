@@ -22,35 +22,102 @@ final class SearchEngine {
     private(set) var totalFound = 0
     private(set) var isSearching = false
     var kindFilter: MediaKind?
-    var selectedFacets: Set<Facet> = []
+    /// One chosen pill per filter row (row id → value), RARBG style.
+    private(set) var picks: [String: String] = [:]
+    /// Themes Apple Intelligence found in the results: theme → group ids.
+    private(set) var themes: [String: Set<String>] = [:]
+    private(set) var fetchingMore = false
 
     let status = StatusLog()
     private let client = IAClient()
     @ObservationIgnored private var current: Task<Void, Never>?
     @ObservationIgnored private var metadataCache: [String: IAClient.ItemMetadata] = [:]
+    @ObservationIgnored private var valueCache: [String: [String]] = [:]
+    @ObservationIgnored private var allDocs: [String: Doc] = [:]
 
     // MARK: Derived views
 
     var visibleGroups: [WorkGroup] {
-        groups.filter { g in
-            (kindFilter == nil || g.kind == kindFilter)
-                && selectedFacets.allSatisfy { f in g.members.contains(where: f.matches) }
-        }
+        groups.filter { g in (kindFilter == nil || g.kind == kindFilter) && passes(g) }
     }
 
     func count(_ kind: MediaKind) -> Int { groups.filter { $0.kind == kind }.count }
 
-    var facets: [Facet] {
-        let docs = groups.filter { kindFilter == nil || $0.kind == kindFilter }.flatMap(\.members)
-        let built = FacetBuilder.facets(for: docs, kind: kindFilter)
-        // Keep selected chips visible even if their counts drop out of the top list.
-        return Array(selectedFacets) + built.filter { !selectedFacets.contains($0) }
+    private func passes(_ g: WorkGroup, except: String? = nil) -> Bool {
+        picks.allSatisfy { row, value in row == except || values(row, g).contains(value) }
     }
 
-    func toggle(_ f: Facet) {
-        UsageJournal.shared.log("facet", ["label": f.label, "on": !selectedFacets.contains(f), "q": plan?.phrase ?? ""])
-        if let existing = selectedFacets.first(where: { $0.id == f.id }) { selectedFacets.remove(existing) }
-        else { selectedFacets.insert(f) }
+    func values(_ row: String, _ g: WorkGroup) -> [String] {
+        if row == "themes" { return themes.filter { $0.value.contains(g.id) }.map(\.key) }
+        let key = "\(g.id)|\(row)|\(g.role?.rawValue ?? "")|\(g.uploadRuntime ?? -1)"
+        if let v = valueCache[key] { return v }
+        let v = Filters.values(row, g)
+        valueCache[key] = v
+        return v
+    }
+
+    /// The filter rows for what's on screen, with live counts. Rows with nothing to choose between are hidden.
+    var filterRows: [FilterRowModel] {
+        var defs = Filters.rows(for: kindFilter)
+        if !themes.isEmpty { defs.insert(("themes", "Themes"), at: min(1, defs.count)) }
+        let inKind = groups.filter { kindFilter == nil || $0.kind == kindFilter }
+        return defs.compactMap { def in
+            let pool = inKind.filter { passes($0, except: def.id) }
+            var counts: [String: Int] = [:]
+            for g in pool { for v in values(def.id, g) { counts[v, default: 0] += 1 } }
+            if let picked = picks[def.id], counts[picked] == nil { counts[picked] = 0 }
+            guard counts.count > 1 || picks[def.id] != nil else { return nil }
+            var pills = counts.map { FilterPill(value: $0.key, label: Filters.label(def.id, $0.key), count: $0.value) }
+            if Filters.ordered.contains(def.id) {
+                pills.sort { (Int($0.value) ?? 0, $0.value) < (Int($1.value) ?? 0, $1.value) }
+            } else {
+                pills.sort { $0.count != $1.count ? $0.count > $1.count : $0.label < $1.label }
+            }
+            let limit = ["collection": 8, "band": 8, "language": 6, "year": 14][def.id] ?? 10
+            if pills.count > limit {
+                let keep = picks[def.id]
+                pills = Array(pills.prefix(limit)) + pills.dropFirst(limit).filter { $0.value == keep }
+            }
+            return FilterRowModel(id: def.id, label: def.label, pills: pills)
+        }
+    }
+
+    /// Picks (or clears) a pill. When too few results are left, quietly fetches more that match it.
+    func pick(_ row: String, _ value: String) {
+        let on = picks[row] != value
+        picks[row] = on ? value : nil
+        UsageJournal.shared.log("filter", ["row": row, "pill": value, "on": on, "q": plan?.phrase ?? "", "left": visibleGroups.count])
+        if on, visibleGroups.count < 12, let clause = Filters.lucene(row, value) { fetchMore(clause) }
+    }
+
+    func clearPicks() { picks = [:] }
+
+    private func fetchMore(_ clause: String) {
+        guard let p = plan, !fetchingMore else { return }
+        let kinds = kindFilter.map { [$0] } ?? p.effectiveKinds
+        let queries = kinds.compactMap { k in p.luceneQueries(for: k).first.map { (k, "(\($0)) AND \(clause)") } }
+        guard !queries.isEmpty else { return }
+        fetchingMore = true
+        status.begin(steps: queries.count, "Fetching more for this filter…")
+        Task {
+            var found: [Doc] = []
+            await withTaskGroup(of: [Doc].self) { tg in
+                for (_, q) in queries {
+                    tg.addTask { [client] in (try? await client.advancedSearch(q, rows: 100).docs) ?? [] }
+                }
+                for await docs in tg { found += docs; status.step("\(docs.count) more found") }
+            }
+            let fresh = found.filter { allDocs[$0.id] == nil }
+            for d in fresh { allDocs[d.id] = d }
+            let known = Set(groups.map(\.id))
+            let plan = p
+            let added = await Task.detached(priority: .userInitiated) {
+                Ranker.rank(Grouper.group(fresh), plan: plan)
+            }.value.filter { !known.contains($0.id) }
+            groups += added
+            fetchingMore = false
+            status.finish("Added \(added.count) more results for this filter")
+        }
     }
 
     // MARK: Running searches
@@ -90,7 +157,9 @@ final class SearchEngine {
         plan = p
         groups = []
         totalFound = 0
-        selectedFacets = []
+        picks = [:]
+        themes = [:]
+        valueCache = [:]
         isSearching = true
 
         let jobs: [(MediaKind, String)] = p.effectiveKinds.flatMap { k in p.luceneQueries(for: k).map { (k, $0) } }
@@ -134,6 +203,7 @@ final class SearchEngine {
         guard !Task.isCancelled else { return }
 
         let docs = Array(byID.values)
+        allDocs = byID
         status.step("Grouped \(docs.count) items into \(Grouper.group(docs).count) works")
         let ranked = await Task.detached(priority: .userInitiated) {
             Ranker.rank(Grouper.group(docs), plan: p)
@@ -143,6 +213,7 @@ final class SearchEngine {
         isSearching = false
         status.finish("Ranked \(ranked.count) results")
         if Keys.shared.get(.tmdb) != nil || Keys.shared.get(.omdb) != nil { await enrichFilms() }
+        await findThemes()
         UsageJournal.shared.log(ranked.isEmpty ? "zero_results" : "search", [
             "q": p.phrase, "planner": p.source, "tokens": p.tokens.map { $0.1 },
             "kinds": p.effectiveKinds.map(\.rawValue), "items": docs.count, "results": ranked.count,
@@ -292,6 +363,25 @@ final class SearchEngine {
         groups.sort { $0.score > $1.score }
         status.say(String(format: "Films: %d matched · %d full-length confirmed · %d IMDb ratings · %.1f s",
                           facts.values.filter { $0.match != nil || $0.imdb != nil }.count, confirmed, rated, Date().timeIntervalSince(started)))
+    }
+
+    /// Asks the on-device model to group the results' subject tags into a few themes (the "Themes" filter row).
+    private func findThemes() async {
+        guard useAppleIntelligence, QueryPlanner.modelAvailable, groups.count >= 24 else { return }
+        var counts: [String: Int] = [:]
+        for g in groups { for s in Set(g.best.subjects.map { $0.lowercased() }) where s.count > 2 && s.count < 40 { counts[s, default: 0] += 1 } }
+        let top = counts.filter { $0.value >= 2 }.sorted { $0.value > $1.value }.prefix(40).map(\.key)
+        guard top.count >= 8 else { return }
+        let found = await ThemeMaker.themes(subjects: Array(top), request: plan?.phrase ?? "")
+        guard !Task.isCancelled, !found.isEmpty else { return }
+        var out: [String: Set<String>] = [:]
+        for (name, subjects) in found {
+            let set = Set(subjects.map { $0.lowercased() })
+            let ids = groups.filter { g in g.best.subjects.contains { set.contains($0.lowercased()) } }.map(\.id)
+            if ids.count >= 2 && ids.count < groups.count { out[name] = Set(ids) }
+        }
+        themes = out
+        if !out.isEmpty { status.say("Themes (Apple Intelligence): " + out.keys.sorted().joined(separator: " · ")) }
     }
 
     private func wdHas(_ g: WorkGroup, _ wd: [String: String]) -> Bool { g.members.contains { wd[$0.id] != nil } }

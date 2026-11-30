@@ -146,32 +146,3 @@ struct WorkGroup: Identifiable, Hashable, Sendable {
     var copies: Int { members.count }
     var totalDownloads: Int { members.reduce(0) { $0 + $1.downloads } }
 }
-
-/// A refine chip. Clicking one narrows the current results instantly.
-struct Facet: Hashable, Identifiable, Sendable {
-    enum Field: String, Sendable { case collection, decade, language, format, source }
-    let field: Field
-    let value: String
-    var label: String
-    var count: Int = 0
-    var id: String { "\(field.rawValue):\(value)" }
-
-    // Identity is field + value; label and count change as results change.
-    static func == (a: Facet, b: Facet) -> Bool { a.id == b.id }
-    func hash(into h: inout Hasher) { h.combine(id) }
-
-    func matches(_ d: Doc) -> Bool {
-        switch field {
-        case .collection: return d.collections.contains(value)
-        case .decade: return d.year.map { String($0 / 10 * 10) } == value
-        case .language: return d.languages.contains(value)
-        case .format: return d.formats.contains(value)
-        case .source:
-            switch value {
-            case "sbd": return d.isSoundboard
-            case "matrix": return d.isMatrix
-            default: return !d.isSoundboard && !d.isMatrix
-            }
-        }
-    }
-}
