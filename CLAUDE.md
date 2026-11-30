@@ -134,7 +134,7 @@ Personal macOS Swift app that searches archive.org better than its site (archive
 - Keep a short "Status / Next steps" section at the bottom of this file up to date at the end of each session, so the next session (or the Claude chat) can pick up where you left off.
 
 ## Status / Next steps
-- **Status (2026-11-30):** `main` @ 47ecb49, last local build EXIT 0. Recent: downloads folder moved to
+- **Status (2026-11-30):** `main` @ 5ef85b1+, last local build EXIT 0 (2026-11-30; needs `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` while xcode-select points at CommandLineTools). Recent: downloads folder moved to
   `~/Downloads/Crate Downloads`, history clearing, sign-in pop-up window, clearer network diagnostics.
   Daily tune-ups run until 2026-12-20 (`.maintenance/LOG.md`), then monthly.
 - **Next:** TV News Archive caption search (jump-to-moment); panel-by-panel comics; 78s jukebox label art;
