@@ -12,6 +12,7 @@ struct DetailView: View {
     @State private var meta: IAClient.ItemMetadata?
     @State private var loading = false
     @State private var showAllFiles = false
+    @State private var checks: [CrossCheck] = []
 
     private var doc: Doc { group.members.first { $0.id == chosen } ?? group.best }
 
@@ -23,6 +24,7 @@ struct DetailView: View {
                 if group.copies > 1 {
                     if group.kind == .texts { coverWall } else { copies }
                 }
+                if !checks.isEmpty { crossChecks }
                 files
                 if !doc.description.isEmpty {
                     section("About") {
@@ -244,9 +246,35 @@ struct DetailView: View {
 
     private func load() async {
         meta = nil
+        checks = []
         loading = true
         meta = await engine.metadata(for: doc.id)
         loading = false
+        let found = await CrossRef.checks(group: group, doc: doc, meta: meta)
+        if !Task.isCancelled { withAnimation(.snappy) { checks = found } }
+    }
+
+    /// Other sources that agree (or don't) with this item: page counts, track lists, running times.
+    private var crossChecks: some View {
+        section("Cross-checked") {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(checks) { c in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: c.ok == true ? "checkmark.seal.fill" : c.ok == false ? "exclamationmark.triangle.fill" : "info.circle")
+                            .foregroundStyle(c.ok == true ? Color.green : c.ok == false ? Color.orange : Color.secondary)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(c.source).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(c.text).font(.callout)
+                        }
+                        Spacer(minLength: 0)
+                        if let u = c.url {
+                            Button { NSWorkspace.shared.open(u) } label: { Image(systemName: "arrow.up.right.square") }
+                                .buttonStyle(.borderless).help("Open on \(c.source)")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder
