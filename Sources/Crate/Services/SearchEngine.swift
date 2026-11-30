@@ -160,6 +160,11 @@ final class SearchEngine {
         picks = [:]
         themes = [:]
         valueCache = [:]
+        guard p.isSearchable else {
+            isSearching = false
+            status.finish("Nothing left to search for — type a new request or pick one in Discover")
+            return
+        }
         isSearching = true
 
         let jobs: [(MediaKind, String)] = p.effectiveKinds.flatMap { k in p.luceneQueries(for: k).map { (k, $0) } }

@@ -65,13 +65,18 @@ struct SearchPlan: Hashable, Sendable {
         }
     }
 
+    /// Something left to search for (all tokens removed → nothing, rather than the whole archive).
+    var isSearchable: Bool { !keywords.isEmpty || !creators.isEmpty || !phrases.isEmpty }
+
     var effectiveKinds: [MediaKind] { kinds.isEmpty ? MediaKind.allCases : kinds }
 
     /// Lucene query variants for one kind: strict (all words) first, then loose (any word).
     func luceneQueries(for kind: MediaKind, relaxed: Bool = false) -> [String] {
         var filters = [kind.luceneClause]
         if !creators.isEmpty {
-            filters.append("creator:(" + creators.map { "\"\(Self.escape($0))\"" }.joined(separator: " OR ") + ")")
+            // A named person may be the creator or just mentioned (a radio host, a director in the notes).
+            let names = creators.map { "\"\(Self.escape($0))\"" }.joined(separator: " OR ")
+            filters.append("(creator:(\(names)) OR (\(names)))")
         }
         if !relaxed, yearFrom != nil || yearTo != nil {
             let a = yearFrom ?? 1800, b = yearTo ?? 2100
