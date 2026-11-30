@@ -104,6 +104,18 @@ final class Library {
         save(history, "history.json")
     }
 
+    func removeHistory(_ queries: Set<String>) {
+        history.removeAll { queries.contains($0) }
+        save(history, "history.json")
+        UsageJournal.shared.log("history_removed", ["count": queries.count])
+    }
+
+    func clearHistory() {
+        history = []
+        save(history, "history.json")
+        UsageJournal.shared.log("history_cleared")
+    }
+
     private func load<T: Decodable>(_ name: String) -> T? {
         guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)) else { return nil }
         let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601

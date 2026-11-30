@@ -57,9 +57,17 @@ struct DiscoverView: View {
                 }
                 if !library.history.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
-                        Label("Recent", systemImage: "clock").font(.headline)
+                        HStack {
+                            Label("Recent", systemImage: "clock").font(.headline)
+                            Spacer()
+                            Button("Clear") { withAnimation { library.clearHistory() } }
+                                .buttonStyle(.link).font(.caption).help("Clear all search history")
+                        }
                         ForEach(library.history.prefix(8), id: \.self) { q in
                             Button(q) { run(q) }.buttonStyle(.link)
+                                .contextMenu {
+                                    Button("Remove from History", role: .destructive) { withAnimation { library.removeHistory([q]) } }
+                                }
                         }
                     }
                 }
@@ -234,14 +242,94 @@ struct DownloadsView: View {
 struct HistoryView: View {
     @Environment(Library.self) private var library
     let run: (String) -> Void
+    @State private var selecting = false
+    @State private var selected: Set<String> = []
+    @State private var confirmClear = false
+    @State private var hovered: String?
 
     var body: some View {
         if library.history.isEmpty {
             ContentUnavailableView("No searches yet", systemImage: "clock")
         } else {
-            List(library.history, id: \.self) { q in
-                Button(q) { run(q) }.buttonStyle(.plain)
+            VStack(spacing: 0) {
+                header
+                Divider()
+                List(library.history, id: \.self) { q in row(q) }
+                    .listStyle(.inset)
             }
+            .confirmationDialog("Clear all search history?", isPresented: $confirmClear) {
+                Button("Clear All \(library.history.count) Searches", role: .destructive) {
+                    withAnimation { library.clearHistory() }
+                    selecting = false; selected = []
+                }
+            } message: {
+                Text("Favorites and watched searches are kept.")
+            }
+            .onExitCommand { if selecting { selecting = false; selected = [] } }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Text("History").font(.title2.weight(.semibold))
+            Text(selecting && !selected.isEmpty ? "\(selected.count) selected" : "\(library.history.count)")
+                .foregroundStyle(.secondary).monospacedDigit()
+            Spacer()
+            if selecting {
+                Button(selected.count == library.history.count ? "Deselect All" : "Select All") {
+                    selected = selected.count == library.history.count ? [] : Set(library.history)
+                }
+                Button(role: .destructive) {
+                    withAnimation { library.removeHistory(selected) }
+                    selected = []
+                    if library.history.isEmpty { selecting = false }
+                } label: { Label("Delete", systemImage: "trash") }
+                .disabled(selected.isEmpty)
+                .keyboardShortcut(.delete, modifiers: [])
+                Button("Done") { selecting = false; selected = [] }
+                    .buttonStyle(.borderedProminent).tint(Theme.accent)
+            } else {
+                Button("Select") { selecting = true }
+                Button("Clear All…") { confirmClear = true }
+            }
+        }
+        .controlSize(.regular)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+
+    private func row(_ q: String) -> some View {
+        let on = selected.contains(q)
+        return HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Text(q).lineLimit(1)
+            Spacer(minLength: 8)
+            if selecting {
+                // Circle select on the right, as in Mail and Photos.
+                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(on ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.tertiary))
+                    .contentTransition(.symbolEffect(.replace))
+            } else if hovered == q {
+                Button { withAnimation { library.removeHistory([q]) } } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Remove from history")
+            }
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 ? q : (hovered == q ? nil : hovered) }
+        .onTapGesture {
+            if selecting {
+                if on { selected.remove(q) } else { selected.insert(q) }
+            } else {
+                run(q)
+            }
+        }
+        .contextMenu {
+            Button("Search Again") { run(q) }
+            Button("Remove from History", role: .destructive) { withAnimation { library.removeHistory([q]) } }
         }
     }
 }
