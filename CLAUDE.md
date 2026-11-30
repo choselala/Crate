@@ -40,7 +40,7 @@ Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (ad-h
 
 ## State
 - v0.1 scaffold: Discover starters, plan tokens (click × to drop and re-run), refine chips (instant, client-side),
-  grouped result grid, detail with copies/files/why, one-click favorite, downloads to ~/Downloads/Crate/<id>/,
+  grouped result grid, detail with copies/files/why, one-click favorite, downloads to ~/Downloads/Crate Downloads/<id>/,
   history, chyron with log popover, Settings (AI toggle, rows per query, download folder picker).
 - UI is a neutral native shell. Visual direction to be chosen from the design canvas
   (A Forecast · B Lens · C Marquee · D Reading Room) and then applied.
