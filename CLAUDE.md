@@ -97,3 +97,11 @@ Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (ad-h
 - Extra sources: TMDB (key in Retitle's Keychain), Wikidata P724, Open Library, setlist.fm, MusicBrainz, Tavily.
 - Still to do: TV News Archive caption search with jump-to-moment; panel-by-panel comics; Wikidata P724 /
   Open Library / MusicBrainz / setlist.fm cross-referencing; 78s jukebox polish (label art). Wayback paused.
+
+<!-- repo-workflow -->
+## Repo workflow (GitHub is the source of truth)
+- Canonical copy: `~/Developer/Crate` on both Macs (M4 Pro and MacBook Pro M5), remote `github.com/choselala/Crate` (private). Old Downloads copies are archived; never work from them.
+- Start of every session: `git pull --ff-only`. If it fails, stop and tell the user.
+- End of every session (or after any working milestone): commit with a clear message and `git push`, then update "Status / Next steps" below.
+- Never commit API keys, personal data (.sqlite, downloads) or build output; keep .gitignore current.
+- If scripts hard-code a `~/Downloads/...` path for this project, switch them to `~/Developer/Crate`.
