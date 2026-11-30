@@ -3,6 +3,23 @@
 Personal macOS app (Swift package, SwiftUI, macOS 26+) for searching archive.org better than its own site.
 Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (ad-hoc signed, opens automatically).
 
+## Codebase
+- **Build/run:** `./build.sh > build.log 2>&1; tail -3 build.log` (quits running Crate, `swift build -c release`,
+  assembles + ad-hoc signs `build/Crate.app`, opens it). Errors: `grep error: build.log`. CI form:
+  `CI=true CRATE_BUILD=<n> ./build.sh` (no open). `build.command` = double-click wrapper. No test target.
+- **Layout:** `Package.swift` (one executable target, Swift 5 language mode, links FoundationModels + NaturalLanguage);
+  `Support/Info.plist` (version base; build.sh stamps `<base>.<n>` or `<base>-dev`); `Sources/Crate/`:
+  - `Model/` — `Doc`, `MediaKind`, `SearchPlan` (Lucene builder), `FilterRules` (data table), `JSONValue`.
+  - `Services/` — `QueryPlanner`, `SearchEngine`, `Grouping` (Grouper + Ranker), `IAClient`, `Net` (all HTTP),
+    `Filters`, `CrossRef`, `Sources` (TMDB/OMDb/Tavily…), `Keys`, `Account`, `Library`, `Downloader`,
+    `IIIF`, `PlayerModel`, `ThemeMaker`, `StatusLog`, `Updater`, `UsageJournal`.
+  - `UI/` — `ContentView`, `ResultsView`, `DetailView`, `Theme`, `OpenHelpers` (`Experience`), `PlayerView`,
+    `ReaderView`, `ViewerViews`, `AccountViews`, `UpdateViews`, `OtherViews`.
+- **Gotchas:** pushes of only `*.md`/`.maintenance/**` don't trigger CI; any other push to `main` ships a release to
+  the owner. Never touch bundle id / Info.plist keys / build.sh CI contract / Updater lightly (see RUNBOOK).
+  Downloads now go to `~/Downloads/Crate Downloads/<id>/` (Downloader.swift), not the project folder.
+  Keys never in git (`keys.local.json`, `Secrets*.json`, `usage/` are gitignored).
+
 ## How a search runs
 1. `QueryPlanner` turns plain words into a `SearchPlan` (kinds, keywords, creators, years, soundboard, full-text).
    Uses Apple Foundation Models (`@Generable Draft`) on device; falls back to `rulePlan` (regex rules).
@@ -97,6 +114,31 @@ Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (ad-h
 - Extra sources: TMDB (key in Retitle's Keychain), Wikidata P724, Open Library, setlist.fm, MusicBrainz, Tavily.
 - Still to do: TV News Archive caption search with jump-to-moment; panel-by-panel comics; Wikidata P724 /
   Open Library / MusicBrainz / setlist.fm cross-referencing; 78s jukebox polish (label art). Wayback paused.
+
+
+<!-- context-from-claude-chat -->
+## Context from Claude chat (requirements the user stated)
+Personal macOS Swift app that searches archive.org better than its site (archive.org API + on-device Apple Intelligence). GitHub: choselala/Crate.
+- Core: find items and open their archive.org pages in the default browser; downloads (to ~/Downloads) and one-click favorites are secondary.
+- Media focus: movies, books/magazines, audio & live recordings, video, software. Not Wayback (paused).
+- Design: click-centric, modern, fun, not busy/database-y; blend of Apple Weather style + UHF IPTV style; powerful advanced search underneath; snappy with an accurate live status chyron. Follows system dark/light; light mode not too light.
+- Approved: per-media experiences (page-turning reader, "lights down" movie player, live-show player, jukebox, software emulator, etc.); cross-referencing TMDB, Wikidata, Open Library, setlist.fm, MusicBrainz, Tavily; IMDb ratings via OMDb key; archive.org sign-in + lending borrow/return; anti-blocking (never a captcha); RARBG Browser-style filter rows; "exact phrase" quotes.
+- In-app updates like Chrome (one click, progress bar, no DMG/pkg).
+- Keep RAM use lean (MBP M5 16 GB, M4 Pro 24 GB).
+- Work style: minimal check-ins; find API keys/deps in the project yourself; keep build logs; verify the UI with screenshots.
+
+## Environment & work style
+- Apple Silicon Macs only (Mac mini M4 Pro, MacBook Pro M5, headless Mac mini M1 server). Swift/SwiftUI with full Xcode.
+- Personal-use apps; should feel like normal self-reliant macOS apps. Dark mode preferred; support system appearance.
+- Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, then read the image), fix, repeat. Only stop for real decisions, destructive actions, or `git push`.
+- Keep a short "Status / Next steps" section at the bottom of this file up to date at the end of each session, so the next session (or the Claude chat) can pick up where you left off.
+
+## Status / Next steps
+- **Status (2026-11-30):** `main` @ 47ecb49, last local build EXIT 0. Recent: downloads folder moved to
+  `~/Downloads/Crate Downloads`, history clearing, sign-in pop-up window, clearer network diagnostics.
+  Daily tune-ups run until 2026-12-20 (`.maintenance/LOG.md`), then monthly.
+- **Next:** TV News Archive caption search (jump-to-moment); panel-by-panel comics; 78s jukebox label art;
+  keep `Net.rates` honest if `net_pushback` shows up. Wayback stays paused.
 
 <!-- repo-workflow -->
 ## Repo workflow (GitHub is the source of truth)
