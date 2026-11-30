@@ -8,3 +8,4 @@ Secrets*.json
 *.env
 keys.local.json
 usage/
+.crate-src.tgz
