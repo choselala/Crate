@@ -33,7 +33,7 @@ struct CrateApp: App {
 
         WindowGroup("Reader", id: "reader", for: ReaderTarget.self) { $target in
             if let target {
-                ReaderView(target: target)
+                ReaderWindow(target: target)
                     .frame(minWidth: 760, minHeight: 560)
             }
         }
@@ -56,6 +56,11 @@ struct CrateApp: App {
             if let target { SoftwareView(target: target).frame(minWidth: 760, minHeight: 560) }
         }
         .windowToolbarStyle(.unified)
+
+        Window("Sign in to archive.org", id: "signin") {
+            SignInSheet()
+        }
+        .windowResizability(.contentSize)
 
         Settings {
             SettingsView()

@@ -46,48 +46,55 @@ struct DetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14))
             VStack(alignment: .leading, spacing: 8) {
                 Text(group.kind.title.uppercased()).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text(group.title).font(.title.weight(.semibold)).textSelection(.enabled)
+                Text(group.title).font(.title2.weight(.semibold)).lineLimit(5).textSelection(.enabled)
                 Text(group.subtitle).foregroundStyle(.secondary)
                 Text(doc.id).font(.caption.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
-                HStack(spacing: 8) {
-                    if let exp = Experience.label(group.kind) {
-                        Button { Experience.open(group, doc, with: openWindow) } label: { Label(exp.0, systemImage: exp.1) }
-                            .buttonStyle(.borderedProminent)
-                            .keyboardShortcut("p", modifiers: .command)
-                    }
-                    if Experience.label(group.kind) != nil {
-                        Button { Archive.open(doc, from: "detail") } label: {
-                            Label("Open on archive.org", systemImage: "safari")
-                        }
-                        .buttonStyle(.bordered)
-                        .keyboardShortcut(.return, modifiers: .command)
-                    } else {
-                        Button { Archive.open(doc, from: "detail") } label: {
-                            Label("Open on archive.org", systemImage: "safari")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.return, modifiers: .command)
-                    }
-
-                    Button { startDownload() } label: {
-                        Label(downloadLabel, systemImage: "arrow.down.circle")
-                    }
-                    .disabled(bestFiles.isEmpty)
-                    .help(bestFiles.isEmpty ? (meta?.isRestricted == true ? "Stream-only on archive.org" : "Loading files…") : bestFiles.map(\.name).joined(separator: "\n"))
-
-                    Button { library.toggleFavorite(group) } label: {
-                        Image(systemName: library.isFavorite(group.best.id) ? "heart.fill" : "heart")
-                            .foregroundStyle(library.isFavorite(group.best.id) ? Color.pink : Color.primary)
-                    }
-                    .help("Favorite")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { headerButtons(compact: false) }
+                    HStack(spacing: 8) { headerButtons(compact: true) }
                 }
                 .controlSize(.large)
                 .padding(.top, 6)
-                if meta?.isRestricted == true {
+                if doc.lending != .free {
+                    Label(Account.shared.loan(doc.id)?.summary ?? (doc.lending == .borrowable ? "Lending library · borrow free with your archive.org account" : "Restricted: print-disabled access only"),
+                          systemImage: "books.vertical").font(.caption).foregroundStyle(.secondary)
+                } else if meta?.isRestricted == true {
                     Label("Stream-only: play it on archive.org", systemImage: "lock").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
+    }
+
+    /// Main actions. In a narrow panel the secondary ones shrink to icons instead of being cut off.
+    @ViewBuilder
+    private func headerButtons(compact: Bool) -> some View {
+        let exp = Experience.label(group, doc)
+        if let exp {
+            Button { Experience.open(group, doc, with: openWindow) } label: { Label(exp.0, systemImage: exp.1) }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut("p", modifiers: .command)
+        }
+        Group {
+            if exp != nil {
+                Button { Archive.open(doc, from: "detail") } label: { Label("archive.org", systemImage: "safari") }
+                    .buttonStyle(.bordered)
+            } else {
+                Button { Archive.open(doc, from: "detail") } label: { Label("Open on archive.org", systemImage: "safari") }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .keyboardShortcut(.return, modifiers: .command)
+        .help("Open on archive.org (⌘↩)")
+        Button { startDownload() } label: {
+            if compact { Image(systemName: "arrow.down.circle") } else { Label(downloadLabel, systemImage: "arrow.down.circle") }
+        }
+        .disabled(bestFiles.isEmpty)
+        .help(bestFiles.isEmpty ? (doc.lending != .free ? "Lending-library book: borrow it to read" : meta?.isRestricted == true ? "Stream-only on archive.org" : "Loading files…") : downloadLabel + "\n" + bestFiles.map(\.name).joined(separator: "\n"))
+        Button { library.toggleFavorite(group) } label: {
+            Image(systemName: library.isFavorite(group.best.id) ? "heart.fill" : "heart")
+                .foregroundStyle(library.isFavorite(group.best.id) ? Color.pink : Color.primary)
+        }
+        .help("Favorite")
     }
 
     private var why: some View {
@@ -135,10 +142,14 @@ struct DetailView: View {
                 ProgressView().controlSize(.small)
             } else if let meta {
                 let shown = showAllFiles ? meta.files.filter { !$0.name.hasSuffix("_meta.xml") && !$0.name.hasSuffix("_files.xml") } : bestFiles
+                if shown.isEmpty && !showAllFiles {
+                    Text(doc.lending != .free ? "Borrowed books are read in Crate; their files are DRM-locked for Adobe Digital Editions or Thorium." : "No downloadable files.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(shown) { f in
                         HStack {
-                            Image(systemName: f.isPrivate ? "lock" : "doc")
+                            Image(systemName: f.isPrivate || f.isEncrypted ? "lock" : "doc")
                                 .foregroundStyle(.secondary)
                             Text(f.name).lineLimit(1).truncationMode(.middle)
                             Spacer()
@@ -148,7 +159,8 @@ struct DetailView: View {
                             Button { downloader.download(identifier: doc.id, title: group.title, files: [f]) } label: {
                                 Image(systemName: "arrow.down.circle")
                             }
-                            .buttonStyle(.borderless).disabled(f.isPrivate)
+                            .buttonStyle(.borderless).disabled(f.isPrivate || f.isEncrypted)
+                            .help(f.isEncrypted ? "DRM-locked (LCP/ACS): opens only in Thorium or Adobe Digital Editions after borrowing" : "Download")
                         }
                         .font(.callout)
                     }
@@ -192,7 +204,7 @@ struct DetailView: View {
     }
 
     private func read(_ d: Doc) {
-        openWindow(id: "reader", value: ReaderTarget(identifier: d.id, title: d.title))
+        openWindow(id: "reader", value: ReaderTarget(identifier: d.id, title: d.title, lending: d.lending != .free ? true : nil))
     }
 
     // MARK: Helpers

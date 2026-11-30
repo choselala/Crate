@@ -11,6 +11,10 @@ struct SearchPlan: Hashable, Sendable {
     var soundboardOnly = false
     var fullText = false
     var phrase: String = ""
+    /// Typed in "quotes": must appear exactly, never rewritten by the model or dropped when widening.
+    var phrases: [String] = []
+    /// Typed with a leading minus (-trailer): results containing it are excluded.
+    var excludes: [String] = []
     var source: String = "rules"   // "Apple Intelligence" or "rules"
     /// The request names a magazine, zine or issue: magazine runs should come first.
     var wantsPeriodical: Bool {
@@ -19,7 +23,7 @@ struct SearchPlan: Hashable, Sendable {
     }
 
     enum Token: Hashable, Identifiable {
-        case kind(MediaKind), keyword(String), creator(String), years, soundboard, fullText
+        case kind(MediaKind), keyword(String), creator(String), years, soundboard, fullText, phrase(String), exclude(String)
         var id: String {
             switch self {
             case .kind(let k): "k:\(k.rawValue)"
@@ -28,12 +32,15 @@ struct SearchPlan: Hashable, Sendable {
             case .years: "years"
             case .soundboard: "sbd"
             case .fullText: "fts"
+            case .phrase(let p): "p:\(p)"
+            case .exclude(let x): "x:\(x)"
             }
         }
     }
 
     var tokens: [(Token, String)] {
         var t: [(Token, String)] = kinds.map { (.kind($0), $0.title) }
+        t += phrases.map { (.phrase($0), "“\($0)”") }
         t += creators.map { (.creator($0), $0) }
         t += keywords.map { (.keyword($0), $0) }
         if let a = yearFrom, let b = yearTo { t.append((.years, a == b ? "\(a)" : "\(a)–\(b)")) }
@@ -41,6 +48,7 @@ struct SearchPlan: Hashable, Sendable {
         else if let b = yearTo { t.append((.years, "until \(b)")) }
         if soundboardOnly { t.append((.soundboard, "Soundboards")) }
         if fullText { t.append((.fullText, "Inside the text")) }
+        t += excludes.map { (.exclude($0), "not \($0)") }
         return t
     }
 
@@ -52,6 +60,8 @@ struct SearchPlan: Hashable, Sendable {
         case .years: yearFrom = nil; yearTo = nil
         case .soundboard: soundboardOnly = false
         case .fullText: fullText = false
+        case .phrase(let p): phrases.removeAll { $0 == p }
+        case .exclude(let x): excludes.removeAll { $0 == x }
         }
     }
 
@@ -71,6 +81,15 @@ struct SearchPlan: Hashable, Sendable {
         if soundboardOnly && kind == .liveAudio {
             filters.append("(source:(sbd OR soundboard) OR title:(sbd OR soundboard))")
         }
+        // Exact phrases are required in every variant, including the widened one.
+        for ph in phrases.map(Self.escape).filter({ !$0.isEmpty }) {
+            let plain = ph.folding(options: .diacriticInsensitive, locale: nil)
+            filters.append(plain == ph ? "\"\(ph)\"" : "(\"\(ph)\" OR \"\(plain)\")")
+        }
+        let notWords = excludes.map(Self.escape).filter { !$0.isEmpty }
+        if !notWords.isEmpty {
+            filters.append("NOT (" + notWords.map { $0.contains(" ") ? "\"\($0)\"" : $0 }.joined(separator: " OR ") + ")")
+        }
         let base = filters.joined(separator: " AND ")
         let words = keywords.map(Self.escape).filter { !$0.isEmpty }
             .map { w -> String in
@@ -85,6 +104,7 @@ struct SearchPlan: Hashable, Sendable {
         let loose = "(" + words.joined(separator: " OR ") + ") AND " + base
         // Relaxed: any word, no dates; the ranker still prefers the right years.
         if relaxed {
+            if !phrases.isEmpty { return [base] }
             let all = words + (yearFrom.map { [String($0)] } ?? [])
             return ["(" + all.joined(separator: " OR ") + ") AND " + base]
         }

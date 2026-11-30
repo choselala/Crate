@@ -316,13 +316,23 @@ struct LogView: View {
 
 struct SettingsView: View {
     @Environment(Downloader.self) private var downloader
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("useAI") private var useAI = true
     @AppStorage("rowsPerQuery") private var rows = 100
     @AppStorage("usageJournal") private var journal = true
     @AppStorage("useWebSearch") private var web = true
-    @State private var tmdb = Keys.shared.get(.tmdb) ?? ""
-    @State private var tavily = Keys.shared.get(.tavily) ?? ""
+    @State private var keys: [Keys.Name: String] = Dictionary(uniqueKeysWithValues: Keys.Name.allCases.map { ($0, Keys.shared.get($0) ?? "") })
     @State private var debugText = ""
+    private var account: Account { Account.shared }
+
+    private func keyField(_ n: Keys.Name, _ prompt: String) -> some View {
+        HStack {
+            SecureField(prompt, text: Binding(get: { keys[n] ?? "" }, set: { keys[n] = $0 }))
+                .onSubmit { Keys.shared.set(n, keys[n]) }
+            Image(systemName: (keys[n] ?? "").isEmpty ? "circle" : "checkmark.circle.fill")
+                .foregroundStyle((keys[n] ?? "").isEmpty ? Color.secondary : Color.green)
+        }
+    }
 
     var body: some View {
         Form {
@@ -336,6 +346,16 @@ struct SettingsView: View {
             Section("Search") {
                 Stepper("Results per query: \(rows)", value: $rows, in: 50...500, step: 50)
             }
+            Section("archive.org account") {
+                if let name = account.screenName {
+                    LabeledContent("Signed in", value: name)
+                    Button("Sign Out") { Task { await account.signOut() } }
+                } else {
+                    Button("Sign in to archive.org…") { openWindow(id: "signin") }
+                    Text("Needed to borrow lending-library books. You stay signed in across restarts and updates.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("Downloads") {
                 LabeledContent("Folder") {
                     HStack {
@@ -345,10 +365,10 @@ struct SettingsView: View {
                 }
             }
             Section("Extra sources (optional)") {
-                SecureField("TMDB key — film posters and titles", text: $tmdb)
-                    .onSubmit { Keys.shared.set(.tmdb, tmdb) }
-                SecureField("Tavily key — web search of archive.org", text: $tavily)
-                    .onSubmit { Keys.shared.set(.tavily, tavily) }
+                keyField(.tmdb, "TMDB key — film posters, titles, runtimes")
+                keyField(.omdb, "OMDb key — IMDb ratings")
+                keyField(.tavily, "Tavily key — web search of archive.org")
+                keyField(.setlistfm, "setlist.fm key — setlists for live shows")
                 Toggle("Also search the web (uses Tavily's free monthly credits)", isOn: $web)
                 Text("Keys already saved by your other apps are picked up automatically. Press Return to save a pasted key.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -359,14 +379,18 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Debug") {
-                Button("Show last full-text response") { debugText = DebugLog.shared.dump("fts") }
+                HStack {
+                    Button("Full-text response") { debugText = DebugLog.shared.dump("fts") }
+                    Button("Lending response") { debugText = DebugLog.shared.dump("loan-availability") }
+                    Button("Network health") { Task { debugText = await Net.shared.healthReport() } }
+                }
                 if !debugText.isEmpty {
                     ScrollView { Text(debugText).font(.caption.monospaced()).textSelection(.enabled) }.frame(height: 160)
                 }
             }
         }
         .formStyle(.grouped)
-        .onDisappear { Keys.shared.set(.tmdb, tmdb); Keys.shared.set(.tavily, tavily) }
+        .onDisappear { for (n, v) in keys { Keys.shared.set(n, v) } }
         .frame(width: 520)
         .padding(.vertical, 8)
     }

@@ -2,7 +2,7 @@ import Foundation
 
 /// Thin client for archive.org's public, key-free read APIs.
 struct IAClient: Sendable {
-    static let userAgent = "Crate/0.1 (personal macOS app)"
+    static let userAgent = Net.userAgent
 
     enum IAError: LocalizedError {
         case http(Int, String)
@@ -14,15 +14,6 @@ struct IAClient: Sendable {
             }
         }
     }
-
-    let session: URLSession = {
-        let cfg = URLSessionConfiguration.default
-        cfg.httpAdditionalHeaders = ["User-Agent": IAClient.userAgent]
-        cfg.timeoutIntervalForRequest = 30
-        cfg.urlCache = URLCache(memoryCapacity: 32 << 20, diskCapacity: 256 << 20)
-        cfg.requestCachePolicy = .useProtocolCachePolicy
-        return URLSession(configuration: cfg)
-    }()
 
     // MARK: Advanced Search — relevance-ranked, Lucene syntax, up to 10,000 results per query
 
@@ -94,6 +85,12 @@ struct IAClient: Sendable {
         var track: String = ""  // track number, for audio
         var id: String { name }
 
+        /// LCP / Adobe ACS files: DRM-locked copies of lending books, useless without a loan and a DRM reader.
+        var isEncrypted: Bool {
+            let f = format.lowercased(), n = name.lowercased()
+            return f.contains("encrypted") || f.contains("lcp") || f.contains("acs") || n.hasSuffix(".lcpdf") || n.hasSuffix(".lcpub")
+        }
+
         /// Duration in seconds from "5921.34" or "01:38:41".
         var seconds: Double? {
             if let d = Double(length) { return d }
@@ -141,28 +138,14 @@ struct IAClient: Sendable {
         return ["mp4", "mpeg", "h.264", "matroska", "ogg", "mp3", "flac", "wave", "pdf", "epub", "djvu", "zip", "iso", "cbz", "cbr"].contains { l.contains($0) }
     }
 
-    // MARK: Plumbing — polite retries on 429 / 5xx
+    // MARK: Plumbing — all requests go through Net (rate limits, back-off, bot-check guard)
 
     private func getJSON(_ url: URL) async throws -> JSONValue {
         try await sendJSON(URLRequest(url: url))
     }
 
     private func sendJSON(_ request: URLRequest) async throws -> JSONValue {
-        var delay: UInt64 = 800_000_000
-        for attempt in 0..<3 {
-            let (data, resp) = try await session.data(for: request)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            if code == 200 {
-                return try JSONDecoder().decode(JSONValue.self, from: data)
-            }
-            if (code == 429 || code >= 500) && attempt < 2 {
-                try await Task.sleep(nanoseconds: delay)
-                delay *= 2
-                continue
-            }
-            throw IAError.http(code, request.url?.absoluteString ?? "")
-        }
-        throw IAError.http(0, request.url?.absoluteString ?? "")
+        try await Net.shared.json(request)
     }
 }
 

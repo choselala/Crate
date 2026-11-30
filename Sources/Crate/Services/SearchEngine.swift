@@ -163,7 +163,7 @@ final class SearchEngine {
                 }
             }
             if wantsText {
-                let phrase = p.keywords.joined(separator: " ")
+                let phrase = (p.phrases.map { "\"\($0)\"" } + p.keywords).joined(separator: " ")
                 tg.addTask {
                     let r: Result<IAClient.SearchPage, Error> = await Result(asyncCatching: {
                         let hits = try await client.fullText(phrase)
@@ -240,7 +240,7 @@ final class SearchEngine {
 
     /// The files a one-click Download should fetch for this kind of item.
     static func bestFiles(_ m: IAClient.ItemMetadata, kind: MediaKind) -> [IAClient.IAFile] {
-        let files = m.files.filter { !$0.isPrivate }
+        let files = m.files.filter { !$0.isPrivate && !$0.isEncrypted }
         func byFormat(_ test: (String) -> Bool) -> [IAClient.IAFile] { files.filter { test($0.format.lowercased()) } }
         switch kind {
         case .movies, .video:

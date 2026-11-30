@@ -18,6 +18,7 @@ struct Doc: Identifiable, Hashable, Sendable {
     var venue: String
     var coverage: String
     var source: String
+    var runtime: String          // as catalogued: "1:59:07", "119 min", "00:03:47"…
     var kind: MediaKind
     /// Full-text matches, when the item came from full-text search.
     var snippets: [String] = []
@@ -27,7 +28,7 @@ struct Doc: Identifiable, Hashable, Sendable {
     static let searchFields = [
         "identifier", "title", "creator", "date", "year", "mediatype", "collection",
         "downloads", "subject", "description", "language", "format", "item_size",
-        "venue", "coverage", "source",
+        "venue", "coverage", "source", "runtime",
     ]
 
     init?(_ d: [String: JSONValue]) {
@@ -51,6 +52,7 @@ struct Doc: Identifiable, Hashable, Sendable {
         self.venue = d["venue"]?.string ?? ""
         self.coverage = d["coverage"]?.string ?? ""
         self.source = (d["source"]?.strings ?? []).joined(separator: " ")
+        self.runtime = d["runtime"]?.string ?? ""
         self.kind = kind
     }
 
@@ -71,6 +73,37 @@ struct Doc: Identifiable, Hashable, Sendable {
             return l.hasPrefix("softwarelibrary") || l.contains("internetarcade") || l.contains("consolelivingroom")
                 || l.hasPrefix("msdos_") || l.contains("_msdos") || l.contains("win3x") || l.contains("apple_ii")
         }
+    }
+
+    /// Running time in minutes, from the catalogue's free-form runtime field.
+    var runtimeMinutes: Double? { Doc.minutes(runtime) }
+
+    static func minutes(_ raw: String) -> Double? {
+        let s = raw.lowercased().trimmingCharacters(in: .whitespaces)
+        guard !s.isEmpty else { return nil }
+        if s.contains(":") {
+            let p = s.components(separatedBy: CharacterSet(charactersIn: "0123456789:").inverted).joined()
+                .split(separator: ":").compactMap { Double($0) }
+            if p.count == 3 { return p[0] * 60 + p[1] + p[2] / 60 }
+            if p.count == 2 { return p[0] + p[1] / 60 }        // mm:ss (also "119:00")
+            return nil
+        }
+        let nums = s.components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted).compactMap { Double($0) }
+        guard let first = nums.first else { return nil }
+        if s.contains("h") && nums.count >= 2 { return first * 60 + nums[1] }
+        if s.contains("h") { return first * 60 }
+        if s.contains("sec") || s.hasSuffix("s") && !s.contains("min") { return first / 60 }
+        return first                                            // "119 min", "119"
+    }
+
+    enum Lending: String { case free, borrowable, restricted }
+
+    /// Lending-library books need an archive.org account (and a loan) to read.
+    var lending: Lending {
+        let c = Set(collections.map { $0.lowercased() })
+        if !c.isDisjoint(with: ["inlibrary", "lendinglibrary", "browserlending"]) { return .borrowable }
+        if c.contains("printdisabled") { return .restricted }
+        return .free
     }
 
     var hasH264: Bool { formats.contains { $0.lowercased().contains("h.264") || $0 == "MPEG4" } }

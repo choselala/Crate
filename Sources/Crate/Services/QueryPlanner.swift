@@ -32,14 +32,16 @@ struct QueryPlanner {
     }
 
     func plan(_ text: String) async -> SearchPlan {
-        let rules = Self.rulePlan(text)
-        guard useModel, Self.modelAvailable else { return rules }
+        // Quotes and minus words are handled exactly, before any model sees the request.
+        let exact = Self.extractExact(text)
+        var rules = Self.rulePlan(text)
+        guard useModel, Self.modelAvailable, exact.rest.split(separator: " ").count > 0 else { return rules }
         do {
             let session = LanguageModelSession(instructions: """
                 You turn a person's request for things in the Internet Archive into search parameters. \
                 Be literal and brief. Never invent titles.
                 """)
-            let draft = try await session.respond(to: text, generating: Draft.self).content
+            let draft = try await session.respond(to: exact.rest, generating: Draft.self).content
             var p = SearchPlan(source: "Apple Intelligence")
             p.kinds = draft.kinds.compactMap { MediaKind(rawValue: $0) }
             p.keywords = Self.clean(draft.keywords, years: [draft.yearFrom, draft.yearTo])
@@ -57,8 +59,13 @@ struct QueryPlanner {
             p.yearTo = (1850...2100).contains(draft.yearTo) ? draft.yearTo : nil
             p.soundboardOnly = draft.soundboardOnly
             p.phrase = text
+            p.phrases = exact.phrases
+            p.excludes = exact.excludes
+            let exactKeys = Set(exact.phrases.map { $0.lowercased() })
+            p.keywords.removeAll { k in exactKeys.contains(k.lowercased()) || exactKeys.contains { $0.contains(k.lowercased()) } }
+            p.creators.removeAll { c in exactKeys.contains { $0.contains(c.lowercased()) } }
             // If the model returned nothing searchable, keep the rule-based reading.
-            if p.keywords.isEmpty && p.creators.isEmpty { return rules }
+            if p.keywords.isEmpty && p.creators.isEmpty && p.phrases.isEmpty { rules.source = "rules"; return rules }
             if p.kinds.isEmpty { p.kinds = rules.kinds }
             p.fullText = draft.searchInsideText && (p.kinds.isEmpty || p.kinds.contains(.texts))
                 && (!p.wantsPeriodical || text.contains("\""))
@@ -95,6 +102,32 @@ struct QueryPlanner {
         return Array(out.prefix(5))
     }
 
+    /// Pulls out "exact phrases" and -excluded words, Google style. Returns the rest of the request.
+    static func extractExact(_ text: String) -> (rest: String, phrases: [String], excludes: [String]) {
+        var phrases: [String] = []
+        var excludes: [String] = []
+        // Straight and curly quotes both count.
+        let normalized = text.replacingOccurrences(of: "[“”„«»]", with: "\"", options: .regularExpression)
+        var rest = normalized
+        if let rx = try? NSRegularExpression(pattern: "\"([^\"]+)\"") {
+            let ns = normalized as NSString
+            for m in rx.matches(in: normalized, range: NSRange(location: 0, length: ns.length)).reversed() {
+                let inner = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+                if !inner.isEmpty { phrases.insert(inner, at: 0) }
+                rest = (rest as NSString).replacingCharacters(in: m.range, with: " ")
+            }
+        }
+        if let rx = try? NSRegularExpression(pattern: "(^|\\s)-([\\p{L}\\p{N}][\\p{L}\\p{N}'.]*)") {
+            let ns = rest as NSString
+            for m in rx.matches(in: rest, range: NSRange(location: 0, length: ns.length)).reversed() {
+                excludes.insert(ns.substring(with: m.range(at: 2)), at: 0)
+                rest = (rest as NSString).replacingCharacters(in: m.range, with: " ")
+            }
+        }
+        rest = rest.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        return (rest, phrases, excludes)
+    }
+
     // MARK: Rule-based fallback
 
     private static let kindWords: [(MediaKind, [String])] = [
@@ -115,15 +148,13 @@ struct QueryPlanner {
     static func rulePlan(_ text: String) -> SearchPlan {
         var p = SearchPlan(source: "rules")
         p.phrase = text
-        let lower = text.lowercased()
 
-        // Quoted phrases become exact keywords and imply full text for books.
-        var quoted: [String] = []
-        if let rx = try? NSRegularExpression(pattern: "\"([^\"]+)\"") {
-            for m in rx.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-                if let r = Range(m.range(at: 1), in: text) { quoted.append(String(text[r])) }
-            }
-        }
+        // Quoted phrases are required exactly and imply full text for books; -words are excluded.
+        let exact = extractExact(text)
+        let quoted = exact.phrases
+        p.phrases = exact.phrases
+        p.excludes = exact.excludes
+        let lower = exact.rest.lowercased()
 
         // Years: 1977, '77, 70s / 1970s
         var years: [Int] = []
@@ -148,8 +179,7 @@ struct QueryPlanner {
         p.fullText = !quoted.isEmpty && (p.kinds.isEmpty || p.kinds.contains(.texts))
 
         let allKindWords = Set(kindWords.flatMap { $0.1 })
-        var cleaned = lower
-        for q in quoted { cleaned = cleaned.replacingOccurrences(of: q.lowercased(), with: " ") }
+        let cleaned = lower
         let words = cleaned
             .components(separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "'-")).inverted)
             .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "'-")) }
@@ -157,7 +187,7 @@ struct QueryPlanner {
                 !w.isEmpty && !stop.contains(w) && !allKindWords.contains(w)
                     && w.range(of: "^\\d+s?$", options: .regularExpression) == nil
             }
-        p.keywords = clean(quoted + Array(words.prefix(6)), years: years)
+        p.keywords = clean(Array(words.prefix(6)), years: years)
         return p
     }
 }

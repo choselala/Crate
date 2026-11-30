@@ -136,7 +136,7 @@ struct HeroView: View {
 
     @ViewBuilder
     private func actions(_ d: Doc) -> some View {
-                        if let exp = Experience.label(group.kind) {
+                        if let exp = Experience.label(group, d) {
                             Button { Experience.open(group, d, with: openWindow) } label: {
                                 Label(exp.0, systemImage: exp.1).padding(.horizontal, 6)
                             }
@@ -287,6 +287,7 @@ struct ResultCard: View {
                         if group.kind == .liveAudio && group.best.isSoundboard { Badge(text: "SBD") }
                         if !group.best.snippets.isEmpty { Badge(text: "IN TEXT") }
                         if group.best.runsInBrowser { Badge(text: "PLAYS") }
+                        if group.kind == .texts && group.best.lending == .borrowable { Badge(text: "BORROW") }
                     }
                     .padding(6)
                 }

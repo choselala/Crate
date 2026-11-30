@@ -4,6 +4,16 @@ import SwiftUI
 struct ReaderTarget: Codable, Hashable {
     var identifier: String
     var title: String
+    /// Lending-library book: borrow first, then read in archive.org's reader.
+    var lending: Bool? = nil
+}
+
+/// Picks the right reader: Crate's own for free books, the lending flow for library books.
+struct ReaderWindow: View {
+    let target: ReaderTarget
+    var body: some View {
+        if target.lending == true { LendingReaderView(target: target) } else { ReaderView(target: target) }
+    }
 }
 
 /// A page-turning reader: two-page spreads (cover alone), a page-turn animation, a thumbnail strip,

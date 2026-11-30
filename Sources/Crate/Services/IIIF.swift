@@ -29,13 +29,10 @@ struct BookPages: Sendable {
     let pages: [Page]
 
     static func load(_ identifier: String) async throws -> BookPages {
-        let client = IAClient()
         var req = URLRequest(url: URL(string: "https://iiif.archive.org/iiif/\(identifier)/manifest.json")!)
         req.setValue(IAClient.userAgent, forHTTPHeaderField: "User-Agent")
         req.timeoutInterval = 25
-        if let (data, resp) = try? await client.session.data(for: req),
-           (resp as? HTTPURLResponse)?.statusCode == 200,
-           let json = try? JSONDecoder().decode(JSONValue.self, from: data) {
+        if let json = try? await Net.shared.json(req, cacheFor: 7 * .day) {
             let pages = parse(json, identifier: identifier)
             if !pages.isEmpty {
                 let title = label(json["label"]) ?? identifier
@@ -43,7 +40,7 @@ struct BookPages: Sendable {
             }
         }
         // Fallback: page count from metadata, images from BookReader's page URLs.
-        let meta = try await client.metadata(identifier)
+        let meta = try await IAClient().metadata(identifier)
         let count = meta.fields["imagecount"]?.int ?? 0
         guard count > 0 else { throw IAClient.IAError.api("No readable pages (this may be a lending-only item).") }
         let title = meta.fields["title"]?.string ?? identifier

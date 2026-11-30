@@ -7,7 +7,12 @@ import Security
 /// macOS shows its standard one-time "allow access" prompt for each.
 @MainActor
 final class Keys {
-    enum Name: String, CaseIterable { case tmdb, tavily }
+    enum Name: String, CaseIterable {
+        case tmdb, tavily, omdb, setlistfm
+        var title: String { ["tmdb": "TMDB", "tavily": "Tavily", "omdb": "OMDb", "setlistfm": "setlist.fm"][rawValue] ?? rawValue }
+        /// Words that identify this key in another app's keychain item.
+        var hints: [String] { self == .setlistfm ? ["setlist"] : [rawValue] }
+    }
 
     static let shared = Keys()
 
@@ -37,12 +42,30 @@ final class Keys {
         }
     }
 
+    /// A hand-off file (~/Downloads/Crate/keys.local.json, never in the repo): fills missing keys, then is deleted.
+    func importLocalFile() -> [Name] {
+        let f = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Crate/keys.local.json")
+        guard let d = try? Data(contentsOf: f), let dict = try? JSONDecoder().decode([String: String].self, from: d) else { return [] }
+        var got: [Name] = []
+        for (k, v) in dict {
+            guard let n = Name(rawValue: k), get(n) == nil, !v.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            set(n, v); got.append(n)
+        }
+        try? FileManager.default.removeItem(at: f)
+        return got
+    }
+
     /// Looks for TMDB / Tavily keys in the login keychain (saved by the owner's other apps) and copies them in.
     /// Attribute listing needs no permission; reading a secret shows macOS's one-time prompt.
     func importFromKeychain() async -> [Name] {
-        let missing = Name.allCases.filter { get($0) == nil }
-        guard !missing.isEmpty, !UserDefaults.standard.bool(forKey: "keychainImportTried") else { return [] }
-        UserDefaults.standard.set(true, forKey: "keychainImportTried")
+        // Each key is looked for once (new kinds of key get their own first try).
+        var tried = Set(UserDefaults.standard.stringArray(forKey: "keychainImportTriedNames") ?? [])
+        if UserDefaults.standard.bool(forKey: "keychainImportTried") { tried.formUnion(["tmdb", "tavily"]) }
+        let missing = Name.allCases.filter { get($0) == nil && !tried.contains($0.rawValue) }
+        guard !missing.isEmpty else { return [] }
+        tried.formUnion(missing.map(\.rawValue))
+        UserDefaults.standard.set(Array(tried), forKey: "keychainImportTriedNames")
         let found: [(Name, String)] = await Task.detached(priority: .utility) {
             Self.searchKeychain(for: missing)
         }.value
@@ -65,7 +88,8 @@ final class Keys {
                 let svc = (item[kSecAttrService as String] as? String ?? "").lowercased()
                 let acct = (item[kSecAttrAccount as String] as? String ?? "").lowercased()
                 let label = (item[kSecAttrLabel as String] as? String ?? "").lowercased()
-                return !svc.contains("crate") && (svc + " " + acct + " " + label).contains(name.rawValue)
+                let all = svc + " " + acct + " " + label
+                return !svc.contains("crate") && name.hints.contains { all.contains($0) }
             }
             guard let hit else { continue }
             var q: [String: Any] = [

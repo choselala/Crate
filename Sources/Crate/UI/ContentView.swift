@@ -56,12 +56,15 @@ struct ContentView: View {
         .tint(Theme.accent)
         .toolbar {
             ToolbarItem(placement: .primaryAction) { UpdateBadge() }
+            ToolbarItem(placement: .primaryAction) { AccountButton() }
         }
         .task {
             updater.start()
+            let handed = Keys.shared.importLocalFile()
+            if !handed.isEmpty { engine.status.say("Added " + handed.map(\.title).joined(separator: ", ") + " keys") }
             let imported = await Keys.shared.importFromKeychain()
             if !imported.isEmpty {
-                engine.status.say("Using your saved " + imported.map { $0 == .tmdb ? "TMDB" : "Tavily" }.joined(separator: " and ") + " key from the keychain")
+                engine.status.say("Using your saved " + imported.map(\.title).joined(separator: " and ") + " key from the keychain")
             }
             UsageJournal.shared.log("launch")
             // After a one-click update, come back to the same search.

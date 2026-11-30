@@ -116,14 +116,22 @@ enum Ranker {
         func fold(_ s: String) -> String { s.lowercased().folding(options: .diacriticInsensitive, locale: nil) }
         var weighted: [(String, Double)] = plan.keywords.enumerated().map { (fold($1), 1 / (1 + 0.6 * Double($0))) }
         weighted += plan.creators.map { (fold($0), 1.0) }
+        weighted += plan.phrases.map { (fold($0), 1.2) }
+        let excluded = plan.excludes.map(fold)
         let totalWeight = weighted.reduce(0) { $0 + $1.1 }
         // The request itself minus media words and years, e.g. "expo 67 footage" → "expo 67".
-        let core = fold(plan.phrase)
+        let typed = plan.excludes.reduce(plan.phrase) { $0.replacingOccurrences(of: "-" + $1, with: " ") }
+        let core = fold(typed)
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty && !QueryPlanner.mediaWords.contains($0) && !(Int($0).map { $0 > 1800 } ?? false) }
             .joined(separator: " ")
 
-        return groups.map { g in
+        return groups.filter { g in
+            // Web-search hits bypass the archive query, so enforce -exclusions here too.
+            let t = fold(g.best.title)
+            return !excluded.contains { t.contains($0) }
+        }
+        .map { g in
             var g = g
             let d = g.best
             let text = ([d.title, d.creator] + d.subjects.prefix(8) + [String(d.description.prefix(300))]).joined(separator: " ")
