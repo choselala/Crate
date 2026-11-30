@@ -35,9 +35,14 @@ struct ResultsView: View {
                         .padding(.horizontal, 16)
 
                     if engine.kindFilter == nil {
+                        let rest = Array(items.dropFirst())
                         ForEach(MediaKind.allCases) { kind in
-                            let row = items.dropFirst().filter { $0.kind == kind }
+                            let row = rest.filter { $0.kind == kind && !($0.role?.isExtra ?? false) }
                             if !row.isEmpty { shelf(kind, Array(row.prefix(24)), total: row.count) }
+                            if kind == .movies {
+                                let extras = rest.filter { ($0.kind == .movies || $0.kind == .video) && ($0.role?.isExtra ?? false) }
+                                if !extras.isEmpty { extrasShelf(Array(extras.prefix(24))) }
+                            }
                         }
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: cardWidth, maximum: 230), spacing: 16)], spacing: 20) {
@@ -82,6 +87,23 @@ struct ResultsView: View {
         }
     }
 
+    /// Trailers, newsreels and clips: kept, but on their own shelf so the film itself leads.
+    private func extrasShelf(_ row: [WorkGroup]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Label("Trailers, newsreels & clips", systemImage: "film.stack").font(.title3.weight(.bold))
+                Text("\(row.count)").foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(row) { g in card(g).frame(width: cardWidth * 1.15) }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
     private func card(_ g: WorkGroup) -> some View {
         ResultCard(group: g, selected: selection == g.id)
             .onTapGesture { selection = g.id }
@@ -107,7 +129,11 @@ struct HeroView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(eyebrow).font(.caption.weight(.bold)).tracking(1.2).foregroundStyle(Theme.accent)
                     Text(group.title).font(.system(size: 34, weight: .bold)).lineLimit(2).minimumScaleFactor(0.5)
-                    Text(group.subtitle).font(.title3).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Text(group.subtitle).font(.title3).foregroundStyle(.secondary)
+                        if let r = group.imdbRating { IMDbBadge(rating: r) }
+                        if let rt = group.realRuntime { Text(rt.runtimeLabel).font(.callout.monospacedDigit()).foregroundStyle(.secondary) }
+                    }
                     if let why = group.why.first { Text(why).font(.callout).foregroundStyle(.secondary) }
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 10) { actions(d) }
@@ -284,6 +310,9 @@ struct ResultCard: View {
                 .overlay(alignment: .bottomLeading) {
                     HStack(spacing: 4) {
                         if group.copies > 1 { Badge(text: "×\(group.copies)") }
+                        if let r = group.role, r != .feature { Badge(text: r.label.uppercased()) }
+                        if group.role == .feature, let rt = group.uploadRuntime { Badge(text: rt.runtimeLabel) }
+                        if let rating = group.imdbRating { IMDbBadge(rating: rating) }
                         if group.kind == .liveAudio && group.best.isSoundboard { Badge(text: "SBD") }
                         if !group.best.snippets.isEmpty { Badge(text: "IN TEXT") }
                         if group.best.runsInBrowser { Badge(text: "PLAYS") }
@@ -307,6 +336,24 @@ struct ResultCard: View {
             }
             Button(library.isFavorite(group.best.id) ? "Remove from Favorites" : "Add to Favorites") { library.toggleFavorite(group) }
         }
+    }
+}
+
+/// IMDb's yellow mark with the rating, as in Retitle.
+struct IMDbBadge: View {
+    let rating: String
+    var body: some View {
+        HStack(spacing: 3) {
+            Text("IMDb")
+                .font(.system(size: 9, weight: .black))
+                .padding(.horizontal, 3).padding(.vertical, 1)
+                .background(Color(red: 0.96, green: 0.77, blue: 0.09), in: RoundedRectangle(cornerRadius: 3))
+                .foregroundStyle(.black)
+            Text(rating).font(.caption2.weight(.bold)).foregroundStyle(.white)
+        }
+        .padding(.horizontal, 5).padding(.vertical, 3)
+        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 5))
+        .help("IMDb rating")
     }
 }
 

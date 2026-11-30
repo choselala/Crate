@@ -133,6 +133,12 @@ struct WorkGroup: Identifiable, Hashable, Sendable {
     var tmdbID: Int?
     var posterURL: URL?
     var backdropURL: URL?
+    // Film cross-checks (Wikidata → TMDB → OMDb).
+    var role: FilmRole?
+    var imdbID: String?
+    var imdbRating: String?
+    var realRuntime: Double?        // the film's running time, minutes
+    var uploadRuntime: Double?      // this upload's length, minutes
 
     var artURL: URL { posterURL ?? best.thumbnailURL }
 

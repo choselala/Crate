@@ -164,6 +164,14 @@ enum Ranker {
                 else { g.score -= 0.1 }
             }
             if d.viaWeb { g.score += 0.15; why.append("Also found by web search") }
+            // Trailers, newsreels and clips stay findable but rank below the film, unless asked for.
+            if g.kind == .movies || g.kind == .video, let role = FilmRole.fromTitle(d.title) {
+                g.role = role
+                let asked = fold(plan.phrase).contains(role.rawValue) || (role == .clip && fold(plan.phrase).contains("excerpt"))
+                if !asked { g.score -= role == .trailer ? 0.25 : 0.12 }
+                why.append(role.label + (asked ? "" : " — shown after the films"))
+            }
+            g.uploadRuntime = g.members.compactMap(\.runtimeMinutes).max()
             if d.runsInBrowser { g.score += 0.3; why.insert("Plays right in Crate", at: 0) }
             if g.copies > 1 { why.append("\(g.copies) uploads grouped; showing the best copy") }
             if popularity > 0.6 { why.append("Widely downloaded") }

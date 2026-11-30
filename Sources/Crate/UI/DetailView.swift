@@ -47,7 +47,14 @@ struct DetailView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(group.kind.title.uppercased()).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Text(group.title).font(.title2.weight(.semibold)).lineLimit(5).textSelection(.enabled)
-                Text(group.subtitle).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Text(group.subtitle).foregroundStyle(.secondary)
+                    if let r = group.imdbRating, let tt = group.imdbID {
+                        Button { NSWorkspace.shared.open(URL(string: "https://www.imdb.com/title/\(tt)/")!) } label: { IMDbBadge(rating: r) }
+                            .buttonStyle(.plain).help("Open on IMDb")
+                    }
+                    if let role = group.role { Text(role.label).font(.caption.weight(.semibold)).foregroundStyle(role == .feature ? Theme.accent : .secondary) }
+                }
                 Text(doc.id).font(.caption.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { headerButtons(compact: false) }

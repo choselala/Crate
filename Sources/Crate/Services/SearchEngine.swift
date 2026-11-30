@@ -142,7 +142,7 @@ final class SearchEngine {
         groups = ranked
         isSearching = false
         status.finish("Ranked \(ranked.count) results")
-        if let key = Keys.shared.get(.tmdb) { await enrichFilms(TMDB(key: key)) }
+        if Keys.shared.get(.tmdb) != nil || Keys.shared.get(.omdb) != nil { await enrichFilms() }
         UsageJournal.shared.log(ranked.isEmpty ? "zero_results" : "search", [
             "q": p.phrase, "planner": p.source, "tokens": p.tokens.map { $0.1 },
             "kinds": p.effectiveKinds.map(\.rawValue), "items": docs.count, "results": ranked.count,
@@ -196,33 +196,105 @@ final class SearchEngine {
         }
     }
 
-    /// Confirms the top films on TMDB and gives them proper posters and titles. Runs after results are shown.
-    private func enrichFilms(_ tmdb: TMDB) async {
-        let films = groups.filter { $0.kind == .movies && $0.tmdbID == nil }.prefix(24)
+    /// Cross-checks the top films: Wikidata links archive.org uploads to IMDb ids, TMDB gives artwork and the real
+    /// running time, OMDb the IMDb rating. Comparing running times tells the film from its trailer or a newsreel.
+    /// Runs after results are shown; every answer is cached, so repeat searches cost nothing.
+    private func enrichFilms() async {
+        let tmdb = Keys.shared.get(.tmdb).map { TMDB(key: $0) }
+        let omdb = Keys.shared.get(.omdb).map { OMDb(key: $0) }
+        let films = Array(groups.filter { $0.kind == .movies && $0.role != .trailer && $0.role != .newsreel }.prefix(24))
         guard !films.isEmpty else { return }
         let started = Date()
-        let matches = await withTaskGroup(of: (String, TMDB.Match?).self) { tg in
+        let wd = await Wikidata.imdbIDs(forArchive: films.flatMap { $0.members.prefix(4).map(\.id) })
+        guard !Task.isCancelled else { return }
+
+        struct Facts: Sendable { var match: TMDB.Match?; var imdb: String?; var runtime: Double?; var rating: String? }
+        let facts = await withTaskGroup(of: (String, Facts).self) { tg in
             for g in films {
                 let title = g.best.title.replacingOccurrences(of: "\\(.*?\\)|\\[.*?\\]", with: "", options: .regularExpression)
                     .trimmingCharacters(in: .whitespaces)
                 let year = g.year
-                tg.addTask { (g.id, await tmdb.match(title: title, year: year)) }
+                let known = g.members.lazy.compactMap { wd[$0.id] }.first
+                tg.addTask {
+                    var f = Facts(imdb: known)
+                    if let tmdb {
+                        if let tt = f.imdb { f.match = await tmdb.find(imdb: tt) }
+                        if f.match == nil { f.match = await tmdb.match(title: title, year: year) }
+                        if let m = f.match {
+                            let d = await tmdb.details(m.id)
+                            f.runtime = d.runtime
+                            if f.imdb == nil { f.imdb = d.imdb }
+                        }
+                    }
+                    if let omdb, let tt = f.imdb, let info = await omdb.info(imdb: tt) {
+                        f.rating = info.rating
+                        if f.runtime == nil { f.runtime = info.runtime }
+                    }
+                    return (g.id, f)
+                }
             }
-            var out: [String: TMDB.Match] = [:]
-            for await (id, m) in tg { if let m { out[id] = m } }
+            var out: [String: Facts] = [:]
+            for await (id, f) in tg { out[id] = f }
             return out
         }
-        guard !Task.isCancelled, !matches.isEmpty else { return }
-        for i in groups.indices {
-            guard let m = matches[groups[i].id] else { continue }
-            groups[i].tmdbID = m.id
-            groups[i].posterURL = m.poster
-            groups[i].backdropURL = m.backdrop
-            groups[i].title = m.title
-            if !groups[i].why.contains(where: { $0.hasPrefix("Confirmed") }) { groups[i].why.append("Confirmed on TMDB") }
+        guard !Task.isCancelled else { return }
+
+        // Uploads with no catalogued length: read it from their files (top dozen only).
+        var lengths: [String: Double] = [:]
+        let needLength = films.filter { $0.uploadRuntime == nil && facts[$0.id]?.runtime != nil }.prefix(12)
+        await withTaskGroup(of: (String, Double?).self) { tg in
+            for g in needLength {
+                let id = g.best.id
+                tg.addTask { @MainActor in
+                    let m = await self.metadata(for: id)
+                    let secs = m?.files.filter { IAClient.isMediaFormat($0.format) }.compactMap(\.seconds).max()
+                    return (g.id, secs.map { $0 / 60 })
+                }
+            }
+            for await (id, mins) in tg { if let mins { lengths[id] = mins } }
         }
-        status.say(String(format: "TMDB: confirmed %d of %d films · %.1f s", matches.count, films.count, Date().timeIntervalSince(started)))
+        guard !Task.isCancelled else { return }
+
+        var confirmed = 0, rated = 0
+        for i in groups.indices {
+            guard let f = facts[groups[i].id] else { continue }
+            if let m = f.match {
+                groups[i].tmdbID = m.id
+                groups[i].posterURL = m.poster ?? groups[i].posterURL
+                groups[i].backdropURL = m.backdrop ?? groups[i].backdropURL
+                if !m.title.isEmpty { groups[i].title = m.title }
+            }
+            groups[i].imdbID = f.imdb
+            groups[i].imdbRating = f.rating
+            groups[i].realRuntime = f.runtime
+            if f.rating != nil { rated += 1 }
+            if groups[i].uploadRuntime == nil { groups[i].uploadRuntime = lengths[groups[i].id] }
+            var why = groups[i].why.filter { !$0.hasPrefix("Confirmed") && !$0.hasPrefix("Full film") && !$0.hasPrefix("Only ") }
+            if let a = groups[i].uploadRuntime, let r = f.runtime, let role = FilmRole.judge(archive: a, real: r) {
+                groups[i].role = role
+                switch role {
+                case .feature:
+                    confirmed += 1
+                    groups[i].score += 0.25
+                    why.insert("Full film · \(a.runtimeLabel), matches the \(r.runtimeLabel) running time", at: 0)
+                case .clip, .trailer, .newsreel:
+                    groups[i].score -= 0.3
+                    why.append("Only \(a.runtimeLabel) — the film runs \(r.runtimeLabel), so this is a clip or trailer")
+                case .excerpt:
+                    groups[i].score -= 0.15
+                    why.append("Only \(a.runtimeLabel) of the \(r.runtimeLabel) film — cut or partial")
+                }
+            } else if f.match != nil || f.imdb != nil {
+                why.append(f.imdb != nil && wdHas(groups[i], wd) ? "Confirmed via Wikidata" : "Confirmed on TMDB")
+            }
+            groups[i].why = why
+        }
+        groups.sort { $0.score > $1.score }
+        status.say(String(format: "Films: %d matched · %d full-length confirmed · %d IMDb ratings · %.1f s",
+                          facts.values.filter { $0.match != nil || $0.imdb != nil }.count, confirmed, rated, Date().timeIntervalSince(started)))
     }
+
+    private func wdHas(_ g: WorkGroup, _ wd: [String: String]) -> Bool { g.members.contains { wd[$0.id] != nil } }
 
     // MARK: Item details
 
