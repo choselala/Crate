@@ -62,6 +62,9 @@ struct ContentView: View {
             updater.start()
             let handed = Keys.shared.importLocalFile()
             if !handed.isEmpty { engine.status.say("Added " + handed.map(\.title).joined(separator: ", ") + " keys") }
+            // iCloud Drive/Claude/keys.env fills any key Crate doesn't have yet (never overwrites one set here).
+            let fromFile = KeysFile.importKeys(overwrite: false)
+            if !fromFile.isEmpty { engine.status.say("Added " + fromFile.map(\.title).joined(separator: ", ") + " from keys.env") }
             let imported = await Keys.shared.importFromKeychain()
             if !imported.isEmpty {
                 engine.status.say("Using your saved " + imported.map(\.title).joined(separator: " and ") + " key from the keychain")

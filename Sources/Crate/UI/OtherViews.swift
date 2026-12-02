@@ -411,7 +411,11 @@ struct SettingsView: View {
     @AppStorage("useWebSearch") private var web = true
     @State private var keys: [Keys.Name: String] = Dictionary(uniqueKeysWithValues: Keys.Name.allCases.map { ($0, Keys.shared.get($0) ?? "") })
     @State private var debugText = ""
+    @State private var keysFileStatus = ""
     private var account: Account { Account.shared }
+
+    private func saveFields() { for (n, v) in keys { Keys.shared.set(n, v) } }
+    private func reloadFields() { keys = Dictionary(uniqueKeysWithValues: Keys.Name.allCases.map { ($0, Keys.shared.get($0) ?? "") }) }
 
     private func keyField(_ n: Keys.Name, _ prompt: String) -> some View {
         HStack {
@@ -461,6 +465,26 @@ struct SettingsView: View {
                 Text("Keys already saved by your other apps are picked up automatically. Press Return to save a pasted key.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("Shared keys file") {
+                HStack {
+                    Button("Import keys file") {
+                        saveFields()
+                        let n = KeysFile.importKeys(overwrite: true).count
+                        reloadFields()
+                        keysFileStatus = n == 0 ? "Nothing new in keys.env" : "Imported \(n) key\(n == 1 ? "" : "s")"
+                    }
+                    Button("Save to keys file") {
+                        saveFields()
+                        do { let n = try KeysFile.saveAppKeys(); keysFileStatus = "Saved \(n) key\(n == 1 ? "" : "s") to keys.env" }
+                        catch { keysFileStatus = "Couldn’t save: \(error.localizedDescription)" }
+                    }
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([KeysFile.url]) }
+                }
+                Text(keysFileStatus.isEmpty
+                     ? "iCloud Drive › Claude › keys.env — shared by all your apps. Missing keys are filled from it at launch."
+                     : keysFileStatus)
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Getting better over time") {
                 Toggle("Keep a local usage journal", isOn: $journal)
                 Text("Searches, chips you remove and items you open are noted in Downloads/Crate/usage. Scheduled maintenance reads it to make small improvements, delivered as one-click updates.")
@@ -478,7 +502,10 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .onDisappear { for (n, v) in keys { Keys.shared.set(n, v) } }
+        .onAppear {
+            if !KeysFile.importKeys(overwrite: false).isEmpty { reloadFields() }
+        }
+        .onDisappear { saveFields() }
         .frame(width: 520)
         .padding(.vertical, 8)
     }

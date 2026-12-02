@@ -145,6 +145,14 @@ Personal macOS Swift app that searches archive.org better than its site (archive
 - **2026-11-30 signing:** builds are signed with the Apple Development identity (Team ID WM293Z6C4D) via `SIGN_ID` in the build script, so Keychain "Always Allow" and Little Snitch rules survive rebuilds. The proof test (the `stable-app-signing` skill) passed: no prompts after real rebuilds. Added File ▸ Show Downloads Folder (⌥⌘L). The commits are local-only until the user OKs a push (a push ships a release); CI releases stay ad-hoc signed.
 
 <!-- repo-workflow -->
+- **2026-12-02 shared keys file (v0.2):** `Services/KeysFile.swift` reads/writes iCloud Drive/Claude/keys.env
+  (spec: keys-format.md beside it; names TMDB_API_KEY, OMDB_API_KEY, TAVILY_API_KEY, SETLISTFM_API_KEY → `Keys.Name`).
+  Launch (and Settings opening) fills only keys Crate lacks, before the one-time keychain import; Settings → "Shared keys
+  file" has Import (overwrite), Save (writes Crate's keys, keeps other lines) and Show in Finder. `CRATE_KEYS_FILE=<path>`
+  (env, e.g. `open --env`) points it at a scratch file for testing. Version base bumped to 0.2 (releases v0.2.<run#>;
+  Updater compares build numbers, so 0.1.x → 0.2.x updates normally). The real keys.env had no values yet on 2026-12-02,
+  so Crate's "Save to keys file" is the quick way to seed it.
+
 ## Repo workflow (GitHub is the source of truth)
 - Canonical copy: `~/Developer/Crate` on both Macs (M4 Pro and MacBook Pro M5), remote `github.com/choselala/Crate` (public on purpose; no secrets). Old Downloads copies are archived; never work from them.
 - Start of every session: `git pull --ff-only`. If it fails, stop and tell the user.
