@@ -172,6 +172,12 @@ Personal macOS Swift app that searches archive.org better than its site (archive
   Advanced (usage journal, Debug) · Updates (`CrateUpdatesSection`: version, Check Now / Update Now). 620×560, last tab
   remembered (`settingsTab`). Nothing removed. Version base bumped to 0.3 (releases v0.3.<run#>).
 
+- **2026-12-03 Settings status at a glance (v0.4):** `UI/SettingsKit.swift` is the skill's shared file, copied unchanged
+  (Health, StatusDot, ServiceIcon/ServiceRow, KeyLightsRow, HealthLegend, accountsTabSymbol); re-copy it from the skill,
+  never edit it here. Accounts starts with Keys at a Glance (TMDB, OMDb, Tavily; setlist.fm optional); archive.org and each
+  key are ServiceRows with logo + dot; `CrateKeyEntry` hides saved keys behind "Change Key…" (with Cancel and Remove Key,
+  which replaces the old "empty the field to clear" path). Footers are one line, longer text is in `.help`.
+
 ## Repo workflow (GitHub is the source of truth)
 - Canonical copy: `~/Developer/Crate` on both Macs (M4 Pro and MacBook Pro M5), remote `github.com/choselala/Crate` (public on purpose; no secrets). Old Downloads copies are archived; never work from them.
 - Start of every session: `git pull --ff-only`. If it fails, stop and tell the user.

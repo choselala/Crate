@@ -477,14 +477,47 @@ struct SettingsView: View {
     @AppStorage("rowsPerQuery") private var rows = 100
     @AppStorage("usageJournal") private var journal = true
     @AppStorage("useWebSearch") private var web = true
-    @State private var keys: [Keys.Name: String] = Dictionary(uniqueKeysWithValues: Keys.Name.allCases.map { ($0, Keys.shared.get($0) ?? "") })
+    @State private var drafts: [Keys.Name: String] = [:]      // pasted, not yet saved
     @State private var keyStatus: [Keys.Name: String] = [:]
+    @State private var fileKeys = KeysFile.read()
     @State private var debugText = ""
     @State private var keysFileStatus = ""
     private var account: Account { Account.shared }
 
-    private func saveFields() { for (n, v) in keys { Keys.shared.set(n, v) } }
-    private func reloadFields() { keys = Dictionary(uniqueKeysWithValues: Keys.Name.allCases.map { ($0, Keys.shared.get($0) ?? "") }) }
+    /// Saves any pasted key that wasn't saved yet (on close, and before keys.env actions).
+    private func saveFields() {
+        for (n, v) in drafts where !v.trimmingCharacters(in: .whitespaces).isEmpty { Keys.shared.set(n, v) }
+        drafts = [:]
+    }
+    private func reloadFields() { drafts = [:]; fileKeys = KeysFile.read() }
+    private func has(_ n: Keys.Name) -> Bool { Keys.shared.get(n) != nil }
+
+    private struct Source { let name: Keys.Name, label: String, file: String, domain: String, symbol: String, link: String, purpose: String, optional: Bool }
+    private static let sources: [Source] = [
+        .init(name: .tmdb, label: "TMDB", file: "TMDB_API_KEY", domain: "themoviedb.org", symbol: "film",
+              link: "https://www.themoviedb.org/settings/api", purpose: "posters, titles and runtimes", optional: false),
+        .init(name: .omdb, label: "OMDb", file: "OMDB_API_KEY", domain: "omdbapi.com", symbol: "star",
+              link: "https://www.omdbapi.com/apikey.aspx", purpose: "IMDb ratings", optional: false),
+        .init(name: .tavily, label: "Tavily", file: "TAVILY_API_KEY", domain: "tavily.com", symbol: "magnifyingglass",
+              link: "https://app.tavily.com", purpose: "web search of archive.org", optional: false),
+        .init(name: .setlistfm, label: "setlist.fm", file: "SETLISTFM_API_KEY", domain: "setlist.fm", symbol: "music.note.list",
+              link: "https://www.setlist.fm/settings/api", purpose: "setlists for live shows", optional: true),
+    ]
+
+    private var keyLights: [KeyLight] {
+        Self.sources.map { s in
+            KeyLight(id: s.file, label: s.label, inApp: has(s.name), inFile: !(fileKeys[s.file] ?? "").isEmpty,
+                     optional: s.optional, purpose: s.purpose)
+        }
+    }
+    private func keyHealth(_ s: Source) -> (Health, String) {
+        guard has(s.name) else { return (s.optional ? .off : .bad, "No key") }
+        if s.name == .tavily && !web { return (.off, "Key saved · Web search off") }
+        return (.ok, "Key saved")
+    }
+    private var accountsHealth: Health {
+        max(keyLights.worst, Self.sources.map { keyHealth($0).0 }.max() ?? .off)
+    }
     private func foot(_ s: String) -> some View { Text(s).font(.caption).foregroundStyle(.secondary) }
 
     private static let defaultFolder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
@@ -495,14 +528,15 @@ struct SettingsView: View {
             general.tag("general").tabItem { Label("General", systemImage: "gearshape") }
             search.tag("search").tabItem { Label("Search", systemImage: "magnifyingglass") }
             downloads.tag("downloads").tabItem { Label("Downloads", systemImage: "arrow.down.circle") }
-            accounts.tag("accounts").tabItem { Label("Accounts", systemImage: "person.crop.circle") }
+            accounts.tag("accounts").tabItem { Label("Accounts", systemImage: accountsTabSymbol(accountsHealth)) }
             advanced.tag("advanced").tabItem { Label("Advanced", systemImage: "wrench.and.screwdriver") }
             Form { CrateUpdatesSection() }.formStyle(.grouped)
                 .tag("updates").tabItem { Label("Updates", systemImage: "arrow.triangle.2.circlepath") }
         }
         .frame(width: 620, height: 560)
         .onAppear {
-            if !KeysFile.importKeys(overwrite: false).isEmpty { reloadFields() }
+            _ = KeysFile.importKeys(overwrite: false)
+            reloadFields()
         }
         .onDisappear { saveFields() }
     }
@@ -513,10 +547,9 @@ struct SettingsView: View {
         Form {
             Section {
                 Toggle("Use Apple Intelligence on device", isOn: $useAI)
+                    .help("Turns plain words into a search plan; falls back to the built-in rules if it can’t help.")
             } header: { Text("Understanding Requests") } footer: {
-                foot(QueryPlanner.modelAvailable
-                     ? "Available on this Mac. Turns plain words into a search plan; falls back to the built-in rules if it can’t help."
-                     : "Not available on this Mac right now; the built-in rules are used.")
+                foot(QueryPlanner.modelAvailable ? "Available on this Mac." : "Not available here; built-in rules are used.")
             }
         }
         .formStyle(.grouped)
@@ -528,8 +561,9 @@ struct SettingsView: View {
         Form {
             Section {
                 Stepper("Results per query: \(rows)", value: $rows, in: 50...500, step: 50)
+                    .help("How many items each archive.org query asks for.")
             } header: { Text("Results") } footer: {
-                foot("How many items each archive.org query asks for. More finds deeper matches but takes longer.")
+                foot("More finds deeper matches but takes longer.")
             }
         }
         .formStyle(.grouped)
@@ -554,7 +588,8 @@ struct SettingsView: View {
                     HStack { Spacer(); Button("Use Default") { downloader.setFolder(Self.defaultFolder) } }
                 }
             } header: { Text("Download Folder") } footer: {
-                foot("Each item gets its own folder inside, named after its archive.org identifier. The default is ~/Downloads/Crate Downloads.")
+                foot("One folder per item, named by its identifier.")
+                    .help("The default is ~/Downloads/Crate Downloads.")
             }
         }
         .formStyle(.grouped)
@@ -565,7 +600,14 @@ struct SettingsView: View {
     private var accounts: some View {
         Form {
             Section {
-                LabeledContent("Status", value: account.screenName.map { "Signed in as \($0)" } ?? "Not signed in")
+                KeyLightsRow(lights: keyLights, save: { saveToKeysFile() }, importKeys: { importKeysFile() })
+            } header: { Text("Keys at a Glance") } footer: {
+                HealthLegend(items: [(.ok, "Here and in keys.env"), (.warn, "Only one of them"), (.bad, "Missing"), (.off, "Optional")])
+            }
+
+            Section {
+                ServiceRow(name: "archive.org", domain: "archive.org", symbol: "building.columns",
+                           health: account.isSignedIn ? .ok : .off, status: account.screenName ?? "Not signed in")
                 HStack {
                     if account.isSignedIn {
                         Spacer()
@@ -575,74 +617,73 @@ struct SettingsView: View {
                         Spacer()
                     }
                 }
-            } header: { Text("archive.org") } footer: {
-                foot("Needed to borrow lending-library books. You stay signed in across restarts and updates.")
+            } footer: {
+                foot("Borrow lending-library books.")
+                    .help("Needed to borrow lending-library books. You stay signed in across restarts and updates.")
             }
 
-            keySection(.tmdb, "TMDB", link: "https://www.themoviedb.org/settings/api",
-                       uses: "Film posters, clean titles and runtimes for the top films.")
-            keySection(.omdb, "OMDb", link: "https://www.omdbapi.com/apikey.aspx",
-                       uses: "IMDb ratings on film cards and in the detail panel.")
-            keySection(.tavily, "Tavily", link: "https://app.tavily.com",
-                       uses: "Web search of archive.org, mixed into results (uses Tavily’s free monthly credits).") {
-                Toggle("Also search the web", isOn: $web)
-            }
-            keySection(.setlistfm, "setlist.fm", link: "https://www.setlist.fm/settings/api",
-                       uses: "Setlists for live shows, checked when you open one.")
+            ForEach(Self.sources, id: \.file) { src in keySection(src) }
 
             Section {
                 HStack {
-                    Button("Import Keys File") {
-                        saveFields()
-                        let n = KeysFile.importKeys(overwrite: true).count
-                        reloadFields()
-                        keysFileStatus = n == 0 ? "Nothing new in keys.env" : "Imported \(n) key\(n == 1 ? "" : "s")"
-                    }
-                    Button("Save to Keys File") {
-                        saveFields()
-                        do { let n = try KeysFile.saveAppKeys(); keysFileStatus = "Saved \(n) key\(n == 1 ? "" : "s") to keys.env" }
-                        catch { keysFileStatus = "Couldn’t save: \(error.localizedDescription)" }
-                    }
+                    Button("Import Keys File") { importKeysFile() }
+                        .help("Overwrites Crate’s keys with the ones in keys.env.")
+                    Button("Save to Keys File") { saveToKeysFile() }
+                        .help("Writes Crate’s keys into keys.env and keeps its other lines.")
                     Spacer()
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([KeysFile.url]) }
                 }
                 if !keysFileStatus.isEmpty { foot(keysFileStatus) }
             } header: { Text("Shared Keys File") } footer: {
-                foot("iCloud Drive › Claude › keys.env, shared by all your apps. Missing keys are filled from it at launch, and keys your other apps saved in the Keychain are picked up too. Import overwrites Crate’s keys with the file’s; Save writes Crate’s keys into it and keeps the other lines.")
+                foot("iCloud Drive → Claude → keys.env, shared by all your apps.")
+                    .help("Missing keys are filled from it at launch, and keys your other apps saved in the Keychain are picked up too.")
             }
         }
         .formStyle(.grouped)
     }
 
-    private func keySection(_ n: Keys.Name, _ title: String, link: String, uses: String) -> some View {
-        keySection(n, title, link: link, uses: uses) { EmptyView() }
+    private func importKeysFile() {
+        saveFields()
+        let n = KeysFile.importKeys(overwrite: true).count
+        reloadFields()
+        keysFileStatus = n == 0 ? "Nothing new in keys.env" : "Imported \(n) key\(n == 1 ? "" : "s")"
     }
 
-    private func keySection<Extra: View>(_ n: Keys.Name, _ title: String, link: String, uses: String,
-                                         @ViewBuilder extra: () -> Extra) -> some View {
-        let saved = !(Keys.shared.get(n) ?? "").isEmpty
-        return Section {
-            LabeledContent("Status") {
-                Label(saved ? "Key saved" : "No key", systemImage: saved ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(saved ? Color.green : Color.secondary)
+    private func saveToKeysFile() {
+        saveFields()
+        do { let n = try KeysFile.saveAppKeys(); keysFileStatus = "Saved \(n) key\(n == 1 ? "" : "s") to keys.env" }
+        catch { keysFileStatus = "Couldn’t save: \(error.localizedDescription)" }
+        fileKeys = KeysFile.read()
+    }
+
+    @ViewBuilder
+    private func keySection(_ s: Source) -> some View {
+        let h = keyHealth(s)
+        Section {
+            ServiceRow(name: s.label, domain: s.domain, symbol: s.symbol, health: h.0, status: h.1)
+            CrateKeyEntry(placeholder: "\(s.label) API key",
+                          text: Binding(get: { drafts[s.name] ?? "" }, set: { drafts[s.name] = $0 }),
+                          link: s.link, hasKey: has(s.name),
+                          save: { save(s.name) }, remove: { remove(s.name) })
+            if let st = keyStatus[s.name] { foot(st) }
+            if s.name == .tavily {
+                Toggle("Also search the web", isOn: $web).help("Mixes Tavily web results into searches; uses Tavily’s free monthly credits.")
             }
-            SecureField("\(title) API key", text: Binding(get: { keys[n] ?? "" }, set: { keys[n] = $0 }))
-                .onSubmit { save(n) }
-            HStack {
-                Button("Save Key") { save(n) }
-                Spacer()
-                Link("Get a key", destination: URL(string: link)!)
-            }
-            if let s = keyStatus[n] { foot(s) }
-            extra()
-        } header: { Text(title) } footer: {
-            foot(uses + " Optional. Press Return or Save Key to save a pasted key.")
+        } footer: {
+            foot(s.purpose.prefix(1).uppercased() + s.purpose.dropFirst() + ".")
         }
     }
 
     private func save(_ n: Keys.Name) {
-        Keys.shared.set(n, keys[n])
-        keyStatus[n] = (keys[n] ?? "").isEmpty ? "Key cleared" : "Saved"
+        Keys.shared.set(n, drafts[n])
+        drafts[n] = nil
+        keyStatus[n] = "Saved"
+    }
+
+    private func remove(_ n: Keys.Name) {
+        Keys.shared.set(n, nil)
+        drafts[n] = nil
+        keyStatus[n] = "Key removed"
     }
 
     // MARK: Advanced
@@ -651,8 +692,9 @@ struct SettingsView: View {
         Form {
             Section {
                 Toggle("Keep a local usage journal", isOn: $journal)
+                    .help("Searches, chips you remove and items you open are noted in Downloads/Crate/usage. Scheduled maintenance reads it to make small improvements, delivered as one-click updates.")
             } header: { Text("Usage Journal") } footer: {
-                foot("Searches, chips you remove and items you open are noted in Downloads/Crate/usage. Scheduled maintenance reads it to make small improvements, delivered as one-click updates.")
+                foot("Helps the scheduled tune-ups improve Crate.")
             }
             Section {
                 HStack {
@@ -664,7 +706,7 @@ struct SettingsView: View {
                     ScrollView { Text(debugText).font(.caption.monospaced()).textSelection(.enabled) }.frame(height: 200)
                 }
             } header: { Text("Debug") } footer: {
-                foot("Shows the last raw full-text and lending answers from archive.org, and how each web service has been treating Crate.")
+                foot("Raw archive.org answers and service health.")
             }
         }
         .formStyle(.grouped)
@@ -708,8 +750,9 @@ struct CrateUpdatesSection: View {
                 Text(line).font(.caption.monospaced()).foregroundStyle(.secondary)
             }
         } header: { Text("Updates") } footer: {
-            Text("Crate checks GitHub Releases at launch and every 6 hours. Update Now downloads the new build, checks its signature, swaps it into Applications and relaunches, re-running your last search.")
+            Text("Checks GitHub at launch and every 6 hours.")
                 .font(.caption).foregroundStyle(.secondary)
+                .help("Update Now downloads the new build, checks its signature, swaps it into Applications and relaunches, re-running your last search.")
         }
     }
 
@@ -724,6 +767,36 @@ struct CrateUpdatesSection: View {
         case .downloading: return "Downloading…"
         case .installing: return "Installing…"
         case .failed(let why): return why
+        }
+    }
+}
+
+/// Key field that hides once a key is saved ("Change Key…" opens it). Remove Key keeps the old way of clearing a key.
+struct CrateKeyEntry: View {
+    let placeholder: String
+    @Binding var text: String
+    let link: String
+    let hasKey: Bool
+    let save: () -> Void
+    let remove: () -> Void
+    @State private var open = false
+
+    var body: some View {
+        if hasKey && !open {
+            HStack {
+                Button("Change Key…") { open = true }.buttonStyle(.link)
+                Spacer()
+                Link("Get a key", destination: URL(string: link)!).font(.callout)
+            }
+        } else {
+            SecureField(placeholder, text: $text).onSubmit { if !text.isEmpty { save(); open = false } }
+            HStack {
+                Button("Save Key") { save(); open = false }.disabled(text.isEmpty)
+                if hasKey { Button("Cancel") { text = ""; open = false } }
+                Spacer()
+                Link("Get a key", destination: URL(string: link)!).font(.callout)
+                if hasKey { Button("Remove Key", role: .destructive) { remove(); open = false } }
+            }
         }
     }
 }
