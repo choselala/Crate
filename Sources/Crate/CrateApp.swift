@@ -72,6 +72,8 @@ struct CrateApp: App {
         Settings {
             SettingsView()
                 .environment(downloader)
+                .environment(updater)
+                .environment(engine)
         }
     }
 }

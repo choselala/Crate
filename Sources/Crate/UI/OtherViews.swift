@@ -467,112 +467,207 @@ struct LogView: View {
 
 // MARK: Settings
 
+/// Settings, in Adam's common layout (the `mac-settings-layout` skill):
+/// General · Search · Downloads · Accounts · Advanced · Updates.
 struct SettingsView: View {
     @Environment(Downloader.self) private var downloader
     @Environment(\.openWindow) private var openWindow
+    @AppStorage("settingsTab") private var tab = "general"
     @AppStorage("useAI") private var useAI = true
     @AppStorage("rowsPerQuery") private var rows = 100
     @AppStorage("usageJournal") private var journal = true
     @AppStorage("useWebSearch") private var web = true
     @State private var keys: [Keys.Name: String] = Dictionary(uniqueKeysWithValues: Keys.Name.allCases.map { ($0, Keys.shared.get($0) ?? "") })
+    @State private var keyStatus: [Keys.Name: String] = [:]
     @State private var debugText = ""
     @State private var keysFileStatus = ""
     private var account: Account { Account.shared }
 
     private func saveFields() { for (n, v) in keys { Keys.shared.set(n, v) } }
     private func reloadFields() { keys = Dictionary(uniqueKeysWithValues: Keys.Name.allCases.map { ($0, Keys.shared.get($0) ?? "") }) }
+    private func foot(_ s: String) -> some View { Text(s).font(.caption).foregroundStyle(.secondary) }
 
-    private func keyField(_ n: Keys.Name, _ prompt: String) -> some View {
-        HStack {
-            SecureField(prompt, text: Binding(get: { keys[n] ?? "" }, set: { keys[n] = $0 }))
-                .onSubmit { Keys.shared.set(n, keys[n]) }
-            Image(systemName: (keys[n] ?? "").isEmpty ? "circle" : "checkmark.circle.fill")
-                .foregroundStyle((keys[n] ?? "").isEmpty ? Color.secondary : Color.green)
-        }
-    }
+    private static let defaultFolder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Crate Downloads")
 
     var body: some View {
+        TabView(selection: $tab) {
+            general.tag("general").tabItem { Label("General", systemImage: "gearshape") }
+            search.tag("search").tabItem { Label("Search", systemImage: "magnifyingglass") }
+            downloads.tag("downloads").tabItem { Label("Downloads", systemImage: "arrow.down.circle") }
+            accounts.tag("accounts").tabItem { Label("Accounts", systemImage: "person.crop.circle") }
+            advanced.tag("advanced").tabItem { Label("Advanced", systemImage: "wrench.and.screwdriver") }
+            Form { CrateUpdatesSection() }.formStyle(.grouped)
+                .tag("updates").tabItem { Label("Updates", systemImage: "arrow.triangle.2.circlepath") }
+        }
+        .frame(width: 620, height: 560)
+        .onAppear {
+            if !KeysFile.importKeys(overwrite: false).isEmpty { reloadFields() }
+        }
+        .onDisappear { saveFields() }
+    }
+
+    // MARK: General: how requests are understood
+
+    private var general: some View {
         Form {
-            Section("Understanding requests") {
-                Toggle("Use Apple Intelligence (on-device)", isOn: $useAI)
-                Text(QueryPlanner.modelAvailable
-                     ? "Available on this Mac. Falls back to the built-in rules if it can’t help."
+            Section {
+                Toggle("Use Apple Intelligence on device", isOn: $useAI)
+            } header: { Text("Understanding Requests") } footer: {
+                foot(QueryPlanner.modelAvailable
+                     ? "Available on this Mac. Turns plain words into a search plan; falls back to the built-in rules if it can’t help."
                      : "Not available on this Mac right now; the built-in rules are used.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Search") {
+        }
+        .formStyle(.grouped)
+    }
+
+    // MARK: Search
+
+    private var search: some View {
+        Form {
+            Section {
                 Stepper("Results per query: \(rows)", value: $rows, in: 50...500, step: 50)
+            } header: { Text("Results") } footer: {
+                foot("How many items each archive.org query asks for. More finds deeper matches but takes longer.")
             }
-            Section("archive.org account") {
-                if let name = account.screenName {
-                    LabeledContent("Signed in", value: name)
-                    Button("Sign Out") { Task { await account.signOut() } }
-                } else {
-                    Button("Sign in to archive.org…") { openWindow(id: "signin") }
-                    Text("Needed to borrow lending-library books. You stay signed in across restarts and updates.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Section("Downloads") {
-                LabeledContent("Folder") {
+        }
+        .formStyle(.grouped)
+    }
+
+    // MARK: Downloads
+
+    private var downloads: some View {
+        Form {
+            Section {
+                LabeledContent("Save to") {
                     HStack {
-                        Text(downloader.folder.path).lineLimit(1).truncationMode(.middle)
+                        Text(downloader.folder.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                         Button("Choose…") { pickFolder() }
+                        Button { NSWorkspace.shared.activateFileViewerSelecting([downloader.folder]) } label: {
+                            Image(systemName: "arrow.right.circle")
+                        }
+                        .buttonStyle(.borderless).help("Show in Finder")
                     }
                 }
+                if downloader.folder.standardizedFileURL != Self.defaultFolder.standardizedFileURL {
+                    HStack { Spacer(); Button("Use Default") { downloader.setFolder(Self.defaultFolder) } }
+                }
+            } header: { Text("Download Folder") } footer: {
+                foot("Each item gets its own folder inside, named after its archive.org identifier. The default is ~/Downloads/Crate Downloads.")
             }
-            Section("Extra sources (optional)") {
-                keyField(.tmdb, "TMDB key — film posters, titles, runtimes")
-                keyField(.omdb, "OMDb key — IMDb ratings")
-                keyField(.tavily, "Tavily key — web search of archive.org")
-                keyField(.setlistfm, "setlist.fm key — setlists for live shows")
-                Toggle("Also search the web (uses Tavily's free monthly credits)", isOn: $web)
-                Text("Keys already saved by your other apps are picked up automatically. Press Return to save a pasted key.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Shared keys file") {
+        }
+        .formStyle(.grouped)
+    }
+
+    // MARK: Accounts
+
+    private var accounts: some View {
+        Form {
+            Section {
+                LabeledContent("Status", value: account.screenName.map { "Signed in as \($0)" } ?? "Not signed in")
                 HStack {
-                    Button("Import keys file") {
+                    if account.isSignedIn {
+                        Spacer()
+                        Button("Sign Out", role: .destructive) { Task { await account.signOut() } }
+                    } else {
+                        Button("Sign In…") { openWindow(id: "signin") }
+                        Spacer()
+                    }
+                }
+            } header: { Text("archive.org") } footer: {
+                foot("Needed to borrow lending-library books. You stay signed in across restarts and updates.")
+            }
+
+            keySection(.tmdb, "TMDB", link: "https://www.themoviedb.org/settings/api",
+                       uses: "Film posters, clean titles and runtimes for the top films.")
+            keySection(.omdb, "OMDb", link: "https://www.omdbapi.com/apikey.aspx",
+                       uses: "IMDb ratings on film cards and in the detail panel.")
+            keySection(.tavily, "Tavily", link: "https://app.tavily.com",
+                       uses: "Web search of archive.org, mixed into results (uses Tavily’s free monthly credits).") {
+                Toggle("Also search the web", isOn: $web)
+            }
+            keySection(.setlistfm, "setlist.fm", link: "https://www.setlist.fm/settings/api",
+                       uses: "Setlists for live shows, checked when you open one.")
+
+            Section {
+                HStack {
+                    Button("Import Keys File") {
                         saveFields()
                         let n = KeysFile.importKeys(overwrite: true).count
                         reloadFields()
                         keysFileStatus = n == 0 ? "Nothing new in keys.env" : "Imported \(n) key\(n == 1 ? "" : "s")"
                     }
-                    Button("Save to keys file") {
+                    Button("Save to Keys File") {
                         saveFields()
                         do { let n = try KeysFile.saveAppKeys(); keysFileStatus = "Saved \(n) key\(n == 1 ? "" : "s") to keys.env" }
                         catch { keysFileStatus = "Couldn’t save: \(error.localizedDescription)" }
                     }
+                    Spacer()
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([KeysFile.url]) }
                 }
-                Text(keysFileStatus.isEmpty
-                     ? "iCloud Drive › Claude › keys.env — shared by all your apps. Missing keys are filled from it at launch."
-                     : keysFileStatus)
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Getting better over time") {
-                Toggle("Keep a local usage journal", isOn: $journal)
-                Text("Searches, chips you remove and items you open are noted in Downloads/Crate/usage. Scheduled maintenance reads it to make small improvements, delivered as one-click updates.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Debug") {
-                HStack {
-                    Button("Full-text response") { debugText = DebugLog.shared.dump("fts") }
-                    Button("Lending response") { debugText = DebugLog.shared.dump("loan-availability") }
-                    Button("Network health") { Task { debugText = await Net.shared.healthReport() } }
-                }
-                if !debugText.isEmpty {
-                    ScrollView { Text(debugText).font(.caption.monospaced()).textSelection(.enabled) }.frame(height: 160)
-                }
+                if !keysFileStatus.isEmpty { foot(keysFileStatus) }
+            } header: { Text("Shared Keys File") } footer: {
+                foot("iCloud Drive › Claude › keys.env, shared by all your apps. Missing keys are filled from it at launch, and keys your other apps saved in the Keychain are picked up too. Import overwrites Crate’s keys with the file’s; Save writes Crate’s keys into it and keeps the other lines.")
             }
         }
         .formStyle(.grouped)
-        .onAppear {
-            if !KeysFile.importKeys(overwrite: false).isEmpty { reloadFields() }
+    }
+
+    private func keySection(_ n: Keys.Name, _ title: String, link: String, uses: String) -> some View {
+        keySection(n, title, link: link, uses: uses) { EmptyView() }
+    }
+
+    private func keySection<Extra: View>(_ n: Keys.Name, _ title: String, link: String, uses: String,
+                                         @ViewBuilder extra: () -> Extra) -> some View {
+        let saved = !(Keys.shared.get(n) ?? "").isEmpty
+        return Section {
+            LabeledContent("Status") {
+                Label(saved ? "Key saved" : "No key", systemImage: saved ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(saved ? Color.green : Color.secondary)
+            }
+            SecureField("\(title) API key", text: Binding(get: { keys[n] ?? "" }, set: { keys[n] = $0 }))
+                .onSubmit { save(n) }
+            HStack {
+                Button("Save Key") { save(n) }
+                Spacer()
+                Link("Get a key", destination: URL(string: link)!)
+            }
+            if let s = keyStatus[n] { foot(s) }
+            extra()
+        } header: { Text(title) } footer: {
+            foot(uses + " Optional. Press Return or Save Key to save a pasted key.")
         }
-        .onDisappear { saveFields() }
-        .frame(width: 520)
-        .padding(.vertical, 8)
+    }
+
+    private func save(_ n: Keys.Name) {
+        Keys.shared.set(n, keys[n])
+        keyStatus[n] = (keys[n] ?? "").isEmpty ? "Key cleared" : "Saved"
+    }
+
+    // MARK: Advanced
+
+    private var advanced: some View {
+        Form {
+            Section {
+                Toggle("Keep a local usage journal", isOn: $journal)
+            } header: { Text("Usage Journal") } footer: {
+                foot("Searches, chips you remove and items you open are noted in Downloads/Crate/usage. Scheduled maintenance reads it to make small improvements, delivered as one-click updates.")
+            }
+            Section {
+                HStack {
+                    Button("Full-Text Response") { debugText = DebugLog.shared.dump("fts") }
+                    Button("Lending Response") { debugText = DebugLog.shared.dump("loan-availability") }
+                    Button("Network Health") { Task { debugText = await Net.shared.healthReport() } }
+                }
+                if !debugText.isEmpty {
+                    ScrollView { Text(debugText).font(.caption.monospaced()).textSelection(.enabled) }.frame(height: 200)
+                }
+            } header: { Text("Debug") } footer: {
+                foot("Shows the last raw full-text and lending answers from archive.org, and how each web service has been treating Crate.")
+            }
+        }
+        .formStyle(.grouped)
     }
 
     private func pickFolder() {
@@ -582,5 +677,53 @@ struct SettingsView: View {
         panel.canCreateDirectories = true
         panel.directoryURL = downloader.folder
         if panel.runModal() == .OK, let url = panel.url { downloader.setFolder(url) }
+    }
+}
+
+/// Updates tab: the same Updater the toolbar dot uses.
+struct CrateUpdatesSection: View {
+    @Environment(Updater.self) private var updater
+    @Environment(SearchEngine.self) private var engine
+
+    var body: some View {
+        Section {
+            LabeledContent("Version", value: "\(updater.currentVersion) (\(updater.currentBuild))")
+            HStack {
+                Text(status).font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                switch updater.phase {
+                case .available, .failed:
+                    Button(updater.isFailed ? "Try Again" : "Update Now") {
+                        Task { await updater.install(resumeQuery: engine.text) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                case .downloading, .installing:
+                    ProgressView(value: updater.progress).frame(width: 120)
+                default:
+                    Button("Check Now") { Task { await updater.check() } }
+                        .disabled(updater.phase == .checking)
+                }
+            }
+            if let line = updater.lines.last, updater.phase == .downloading || updater.phase == .installing || updater.isFailed {
+                Text(line).font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
+        } header: { Text("Updates") } footer: {
+            Text("Crate checks GitHub Releases at launch and every 6 hours. Update Now downloads the new build, checks its signature, swaps it into Applications and relaunches, re-running your last search.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var status: String {
+        switch updater.phase {
+        case .idle: return "Checks at launch and every 6 hours"
+        case .checking: return "Checking…"
+        case .upToDate:
+            if let t = updater.lastChecked { return "Up to date · checked \(t.formatted(.relative(presentation: .named)))" }
+            return "Up to date"
+        case .available: return "Crate \(updater.latest?.version ?? "") is ready"
+        case .downloading: return "Downloading…"
+        case .installing: return "Installing…"
+        case .failed(let why): return why
+        }
     }
 }

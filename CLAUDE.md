@@ -166,6 +166,12 @@ Personal macOS Swift app that searches archive.org better than its site (archive
   (Searches | Opened); `Library.opened` (opened.json, 200 max) records every item clicked open, except while browsing
   History itself so rows don't jump. Right-click keeps "Open on archive.org".
 
+- **2026-12-03 Settings reorganized (v0.3):** `SettingsView` (UI/OtherViews.swift) now follows the `mac-settings-layout`
+  skill: tabs General (Apple Intelligence) · Search (results per query) · Downloads (folder: Choose…, reveal, Use Default)
+  · Accounts (archive.org sign-in, TMDB, OMDb, Tavily + "Also search the web", setlist.fm, Shared Keys File last) ·
+  Advanced (usage journal, Debug) · Updates (`CrateUpdatesSection`: version, Check Now / Update Now). 620×560, last tab
+  remembered (`settingsTab`). Nothing removed. Version base bumped to 0.3 (releases v0.3.<run#>).
+
 ## Repo workflow (GitHub is the source of truth)
 - Canonical copy: `~/Developer/Crate` on both Macs (M4 Pro and MacBook Pro M5), remote `github.com/choselala/Crate` (public on purpose; no secrets). Old Downloads copies are archived; never work from them.
 - Start of every session: `git pull --ff-only`. If it fails, stop and tell the user.
