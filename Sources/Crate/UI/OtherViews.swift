@@ -156,6 +156,8 @@ struct DiscoverView: View {
 
 struct FavoritesView: View {
     @Environment(Library.self) private var library
+    let selectedID: String?
+    let open: (Library.Favorite) -> Void
 
     var body: some View {
         if library.favorites.isEmpty {
@@ -168,16 +170,20 @@ struct FavoritesView: View {
                             Color.clear.aspectRatio(1, contentMode: .fit)
                                 .overlay { Thumbnail(url: f.thumbnailURL, symbol: f.kind.symbol) }
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .strokeBorder(Theme.accent, lineWidth: selectedID == f.id ? 3 : 0)
+                                }
                             Text(f.title).font(.callout.weight(.semibold)).lineLimit(2)
                             Text(f.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         .contentShape(Rectangle())
-                        .onTapGesture { NSWorkspace.shared.open(f.detailsURL) }
+                        .onTapGesture { open(f) }
                         .contextMenu {
+                            Button("Show Details") { open(f) }
                             Button("Open on archive.org") { NSWorkspace.shared.open(f.detailsURL) }
                             Button("Remove from Favorites") { library.removeFavorite(f.id) }
                         }
-                        .help("Click to open on archive.org")
                     }
                 }
                 .padding(16)
@@ -250,53 +256,73 @@ struct DownloadsView: View {
 struct HistoryView: View {
     @Environment(Library.self) private var library
     let run: (String) -> Void
+    let selectedID: String?
+    let open: (Library.Favorite) -> Void
+
+    enum Tab: String, CaseIterable { case searches = "Searches", opened = "Opened" }
+    @AppStorage("historyTab") private var tab: Tab = .searches
     @State private var selecting = false
-    @State private var selected: Set<String> = []
+    @State private var selected: Set<String> = []     // queries, or identifiers on the Opened tab
     @State private var confirmClear = false
     @State private var hovered: String?
 
+    private var keys: [String] { tab == .searches ? library.history : library.opened.map(\.id) }
+
     var body: some View {
-        if library.history.isEmpty {
-            ContentUnavailableView("No searches yet", systemImage: "clock")
-        } else {
-            VStack(spacing: 0) {
-                header
-                Divider()
-                List(library.history, id: \.self) { q in row(q) }
-                    .listStyle(.inset)
+        VStack(spacing: 0) {
+            header
+            Divider()
+            if keys.isEmpty {
+                ContentUnavailableView(tab == .searches ? "No searches yet" : "Nothing opened yet",
+                                       systemImage: tab == .searches ? "magnifyingglass" : "clock",
+                                       description: tab == .opened ? Text("Items you click on show up here.") : nil)
+                    .frame(maxHeight: .infinity)
+            } else if tab == .searches {
+                List(library.history, id: \.self) { q in searchRow(q) }.listStyle(.inset)
+            } else {
+                List(library.opened) { f in openedRow(f) }.listStyle(.inset)
             }
-            .confirmationDialog("Clear all search history?", isPresented: $confirmClear) {
-                Button("Clear All \(library.history.count) Searches", role: .destructive) {
-                    withAnimation { library.clearHistory() }
-                    selecting = false; selected = []
-                }
-            } message: {
-                Text("Favorites and watched searches are kept.")
-            }
-            .onExitCommand { if selecting { selecting = false; selected = [] } }
         }
+        .confirmationDialog(tab == .searches ? "Clear all search history?" : "Clear all opened items?", isPresented: $confirmClear) {
+            Button("Clear All \(keys.count)", role: .destructive) {
+                withAnimation { if tab == .searches { library.clearHistory() } else { library.clearOpened() } }
+                selecting = false; selected = []
+            }
+        } message: {
+            Text("Favorites and watched searches are kept.")
+        }
+        .onExitCommand { if selecting { selecting = false; selected = [] } }
+        .onChange(of: tab) { _, _ in selecting = false; selected = [] }
+    }
+
+    private func remove(_ set: Set<String>) {
+        withAnimation { if tab == .searches { library.removeHistory(set) } else { library.removeOpened(set) } }
     }
 
     private var header: some View {
         HStack(spacing: 10) {
             Text("History").font(.title2.weight(.semibold))
-            Text(selecting && !selected.isEmpty ? "\(selected.count) selected" : "\(library.history.count)")
+            Picker("", selection: $tab) {
+                ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            Text(selecting && !selected.isEmpty ? "\(selected.count) selected" : "\(keys.count)")
                 .foregroundStyle(.secondary).monospacedDigit()
             Spacer()
             if selecting {
-                Button(selected.count == library.history.count ? "Deselect All" : "Select All") {
-                    selected = selected.count == library.history.count ? [] : Set(library.history)
+                Button(selected.count == keys.count ? "Deselect All" : "Select All") {
+                    selected = selected.count == keys.count ? [] : Set(keys)
                 }
                 Button(role: .destructive) {
-                    withAnimation { library.removeHistory(selected) }
+                    remove(selected)
                     selected = []
-                    if library.history.isEmpty { selecting = false }
+                    if keys.isEmpty { selecting = false }
                 } label: { Label("Delete", systemImage: "trash") }
                 .disabled(selected.isEmpty)
                 .keyboardShortcut(.delete, modifiers: [])
                 Button("Done") { selecting = false; selected = [] }
                     .buttonStyle(.borderedProminent).tint(Theme.accent)
-            } else {
+            } else if !keys.isEmpty {
                 Button("Select") { selecting = true }
                 Button("Clear All…") { confirmClear = true }
             }
@@ -305,39 +331,70 @@ struct HistoryView: View {
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
 
-    private func row(_ q: String) -> some View {
-        let on = selected.contains(q)
-        return HStack(spacing: 10) {
+    /// Trailing control: select circle while selecting, remove button on hover.
+    @ViewBuilder private func trailing(_ key: String) -> some View {
+        let on = selected.contains(key)
+        if selecting {
+            // Circle select on the right, as in Mail and Photos.
+            Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                .font(.title3)
+                .foregroundStyle(on ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.tertiary))
+                .contentTransition(.symbolEffect(.replace))
+        } else if hovered == key {
+            Button { remove([key]) } label: {
+                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Remove from history")
+        }
+    }
+
+    private func tap(_ key: String, _ action: () -> Void) {
+        if selecting {
+            if selected.contains(key) { selected.remove(key) } else { selected.insert(key) }
+        } else { action() }
+    }
+
+    private func searchRow(_ q: String) -> some View {
+        HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             Text(q).lineLimit(1)
             Spacer(minLength: 8)
-            if selecting {
-                // Circle select on the right, as in Mail and Photos.
-                Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(on ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.tertiary))
-                    .contentTransition(.symbolEffect(.replace))
-            } else if hovered == q {
-                Button { withAnimation { library.removeHistory([q]) } } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Remove from history")
-            }
+            trailing(q)
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
         .onHover { hovered = $0 ? q : (hovered == q ? nil : hovered) }
-        .onTapGesture {
-            if selecting {
-                if on { selected.remove(q) } else { selected.insert(q) }
-            } else {
-                run(q)
-            }
-        }
+        .onTapGesture { tap(q) { run(q) } }
         .contextMenu {
             Button("Search Again") { run(q) }
-            Button("Remove from History", role: .destructive) { withAnimation { library.removeHistory([q]) } }
+            Button("Remove from History", role: .destructive) { remove([q]) }
+        }
+    }
+
+    private func openedRow(_ f: Library.Favorite) -> some View {
+        HStack(spacing: 12) {
+            Thumbnail(url: f.thumbnailURL, symbol: f.kind.symbol)
+                .frame(width: 44, height: 44)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(f.title).font(.callout.weight(.semibold)).lineLimit(1)
+                Text(f.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Text(f.added, format: .relative(presentation: .named)).font(.caption).foregroundStyle(.tertiary)
+            trailing(f.id)
+        }
+        .padding(.vertical, 3)
+        .padding(.horizontal, 4)
+        .background(RoundedRectangle(cornerRadius: 8).fill(selectedID == f.id && !selecting ? Theme.accent.opacity(0.18) : .clear))
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 ? f.id : (hovered == f.id ? nil : hovered) }
+        .onTapGesture { tap(f.id) { open(f) } }
+        .contextMenu {
+            Button("Show Details") { open(f) }
+            Button("Open on archive.org") { NSWorkspace.shared.open(f.detailsURL) }
+            Button("Remove from History", role: .destructive) { remove([f.id]) }
         }
     }
 }

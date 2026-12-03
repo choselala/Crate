@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Favorites and search history, kept as small JSON files in Application Support.
+/// Favorites, search history and opened-item history, kept as small JSON files in Application Support.
 @MainActor @Observable
 final class Library {
     struct Favorite: Codable, Identifiable, Hashable {
@@ -16,6 +16,8 @@ final class Library {
 
     private(set) var favorites: [Favorite] = []
     private(set) var history: [String] = []
+    /// Items opened in the side panel, newest first (`added` = when last opened).
+    private(set) var opened: [Favorite] = []
     private(set) var watches: [Watch] = []
 
     /// A saved search Crate re-checks for new uploads.
@@ -38,6 +40,7 @@ final class Library {
     init() {
         favorites = load("favorites.json") ?? []
         history = load("history.json") ?? []
+        opened = load("opened.json") ?? []
         watches = load("watches.json") ?? []
     }
 
@@ -102,6 +105,25 @@ final class Library {
         history.insert(q, at: 0)
         if history.count > 100 { history.removeLast(history.count - 100) }
         save(history, "history.json")
+    }
+
+    func rememberOpened(_ g: WorkGroup) {
+        let id = g.best.id
+        opened.removeAll { $0.id == id }
+        opened.insert(Favorite(id: id, title: g.title, subtitle: g.subtitle, kind: g.kind, added: Date()), at: 0)
+        if opened.count > 200 { opened.removeLast(opened.count - 200) }
+        save(opened, "opened.json")
+    }
+
+    func removeOpened(_ ids: Set<String>) {
+        opened.removeAll { ids.contains($0.id) }
+        save(opened, "opened.json")
+    }
+
+    func clearOpened() {
+        opened = []
+        save(opened, "opened.json")
+        UsageJournal.shared.log("opened_cleared")
     }
 
     func removeHistory(_ queries: Set<String>) {

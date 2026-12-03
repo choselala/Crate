@@ -160,6 +160,12 @@ Personal macOS Swift app that searches archive.org better than its site (archive
   "Retry Failed (n)" button. Request timeout is 120 s; `CRATE_DL_TIMEOUT=<s>` (env) forces timeouts to test retries.
   Journal: `download` events carry `attempts` (and `error` when ok:false).
 
+- **2026-12-03 favorites/history open in the side panel:** clicking a favorite (or an Opened history row) shows it in
+  the detail panel (`ContentView.open`: reuses the group if it's in the current results, else fetches the doc with
+  `IAClient.docs(for:)` and builds a one-copy `pinned` WorkGroup, id `item:<identifier>`). History has two tabs
+  (Searches | Opened); `Library.opened` (opened.json, 200 max) records every item clicked open, except while browsing
+  History itself so rows don't jump. Right-click keeps "Open on archive.org".
+
 ## Repo workflow (GitHub is the source of truth)
 - Canonical copy: `~/Developer/Crate` on both Macs (M4 Pro and MacBook Pro M5), remote `github.com/choselala/Crate` (public on purpose; no secrets). Old Downloads copies are archived; never work from them.
 - Start of every session: `git pull --ff-only`. If it fails, stop and tell the user.
