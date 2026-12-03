@@ -200,6 +200,9 @@ struct DownloadsView: View {
                     try? FileManager.default.createDirectory(at: downloader.folder, withIntermediateDirectories: true)
                     NSWorkspace.shared.open(downloader.folder)
                 }
+                if downloader.failedCount > 0 {
+                    Button("Retry Failed (\(downloader.failedCount))") { downloader.retryFailed() }
+                }
                 Button("Clear Finished") { downloader.clearFinished() }
             }
             .padding(12)
@@ -217,14 +220,19 @@ struct DownloadsView: View {
                                 ProgressView(value: job.fraction)
                                 Text("\(ByteCountFormatter.string(fromByteCount: job.received, countStyle: .file)) of \(ByteCountFormatter.string(fromByteCount: job.expected, countStyle: .file))")
                                     .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                            case .queued: Text("Waiting for a free slot…").font(.caption).foregroundStyle(.secondary)
+                            case .retrying(let why): Text(why).font(.caption).foregroundStyle(.orange)
                             case .done: Text("Done").font(.caption).foregroundStyle(.green)
                             case .failed(let why): Text(why).font(.caption).foregroundStyle(.red)
                             case .cancelled: Text("Cancelled").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         Spacer()
-                        if job.state == .running {
+                        if job.isActive {
                             Button { downloader.cancel(job) } label: { Image(systemName: "xmark.circle") }.buttonStyle(.borderless)
+                        } else if case .failed = job.state {
+                            Button { downloader.retry(job) } label: { Image(systemName: "arrow.clockwise.circle") }
+                                .buttonStyle(.borderless).help("Try again")
                         } else if job.state == .done {
                             Button { downloader.reveal(job) } label: { Image(systemName: "magnifyingglass.circle") }
                                 .buttonStyle(.borderless).help("Show in Finder")

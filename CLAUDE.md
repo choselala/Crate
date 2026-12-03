@@ -153,6 +153,13 @@ Personal macOS Swift app that searches archive.org better than its site (archive
   Updater compares build numbers, so 0.1.x → 0.2.x updates normally). The real keys.env had no values yet on 2026-12-02,
   so Crate's "Save to keys file" is the quick way to seed it.
 
+- **2026-12-03 download retries:** `Downloader` keeps its own queue (3 at a time; the rest show "Waiting for a free
+  slot…") — the old "The request timed out." failures came from ~30 files sitting in URLSession's per-host queue.
+  Transient failures (timeouts, network loss, 408/429/5xx) retry automatically up to 4 tries (waits 5/20/60 s), resuming
+  from the bytes already fetched when possible; 403/404 fail at once. Failed rows get a Retry icon, the header a
+  "Retry Failed (n)" button. Request timeout is 120 s; `CRATE_DL_TIMEOUT=<s>` (env) forces timeouts to test retries.
+  Journal: `download` events carry `attempts` (and `error` when ok:false).
+
 ## Repo workflow (GitHub is the source of truth)
 - Canonical copy: `~/Developer/Crate` on both Macs (M4 Pro and MacBook Pro M5), remote `github.com/choselala/Crate` (public on purpose; no secrets). Old Downloads copies are archived; never work from them.
 - Start of every session: `git pull --ff-only`. If it fails, stop and tell the user.
