@@ -3,7 +3,8 @@ import Observation
 import AppKit
 
 /// One-click updates from GitHub Releases, like Chrome or ChatGPT:
-/// a quiet status dot, "Update" when a newer build exists, a progress bar with live status, then a ~1 s relaunch.
+/// nothing in the toolbar until a newer release exists, then "Restart to Update" (download, verify, swap, ~1 s relaunch).
+/// Checks GitHub every 5 minutes (with If-None-Match, so unchanged answers are free) and on the check-now signal.
 @MainActor @Observable
 final class Updater {
     static let repo = "choselala/crate"
@@ -32,8 +33,30 @@ final class Updater {
     let currentBuild = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0
 
     @ObservationIgnored private var started = false
+    /// ETag of the last releases/latest answer: a 304 doesn't count against GitHub's 60 requests/hour per IP
+    /// (all three Macs share one IP, each checking every 5 minutes).
+    @ObservationIgnored private var etag: String?
+    /// Set by the main window: true when no search or download is running (for the check-now "install" signal).
+    @ObservationIgnored var isIdle: () -> Bool = { true }
+    /// Set by the main window: the search to re-run after relaunching.
+    @ObservationIgnored var resumeQuery: () -> String = { "" }
+    @ObservationIgnored private var autoInstall = false
+    @ObservationIgnored private var triggerSeen = Date.distantPast
 
-    /// Checks shortly after launch and then every 6 hours.
+    /// "Check now" signal shared by all of Adam's apps: a script touches this file (over ssh);
+    /// every app sees it within a minute and checks right away. Text containing "install" = install once idle.
+    static let triggerFile = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/AppUpdates/check-now")
+    static func triggerDate() -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: triggerFile.path))?[.modificationDate] as? Date
+    }
+    static func triggerWantsInstall() -> Bool {
+        ((try? String(contentsOf: triggerFile, encoding: .utf8)) ?? "").lowercased().contains("install")
+    }
+
+    var isBusy: Bool { phase == .downloading || phase == .installing }
+
+    /// Checks shortly after launch and then every 5 minutes; watches the check-now file every 60 s.
     func start() {
         guard !started else { return }
         started = true
@@ -41,20 +64,41 @@ final class Updater {
             try? await Task.sleep(for: .seconds(3))
             while true {
                 await check()
-                try? await Task.sleep(for: .seconds(6 * 3600))
+                try? await Task.sleep(for: .seconds(5 * 60))
+            }
+        }
+        triggerSeen = Self.triggerDate() ?? Date()
+        Task {
+            while true {
+                try? await Task.sleep(for: .seconds(60))
+                if let d = Self.triggerDate(), d > triggerSeen {
+                    triggerSeen = d
+                    autoInstall = Self.triggerWantsInstall()
+                    await check()
+                }
+                if autoInstall, phase == .available, isIdle() {
+                    autoInstall = false
+                    await install(resumeQuery: resumeQuery())
+                }
             }
         }
     }
 
+    /// "Check for Updates…" and Check Now: always asks GitHub (still with the ETag).
     func check() async {
-        guard phase != .downloading, phase != .installing else { return }
-        phase = .checking
-        var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest")!)
+        guard !isBusy, phase != .checking else { return }
+        // Keep "Restart to Update" on screen while re-checking; only quiet states show "Checking…".
+        if phase != .available { phase = .checking }
+        var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest")!,
+                             cachePolicy: .reloadIgnoringLocalCacheData)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue(IAClient.userAgent, forHTTPHeaderField: "User-Agent")
+        if let etag { req.setValue(etag, forHTTPHeaderField: "If-None-Match") }
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let http = resp as? HTTPURLResponse
+            let code = http?.statusCode ?? 0
+            if code == 304 { settle(); lastChecked = Date(); return }   // nothing new: keep the last known result
             if code == 404 { phase = .upToDate; lastChecked = Date(); return }   // no releases yet
             guard code == 200 else { throw URLError(.badServerResponse) }
             let json = try JSONDecoder().decode(JSONValue.self, from: data)
@@ -66,17 +110,24 @@ final class Updater {
             }
             latest = Release(version: tag, build: build, notes: json["body"]?.string ?? "",
                              zipURL: url, size: Int64(asset?["size"]?.int ?? 0))
+            etag = http?.value(forHTTPHeaderField: "ETag")
             lastChecked = Date()
-            phase = build > currentBuild ? .available : .upToDate
+            settle()
         } catch {
-            // Offline or rate-limited: stay quiet, try again later.
-            let cur = currentBuild
-            phase = latest.map { $0.build > cur ? Phase.available : Phase.upToDate } ?? Phase.idle
+            // Offline or rate-limited: stay quiet, try again in 5 minutes.
+            if latest == nil { phase = .idle } else { settle() }
         }
+    }
+
+    /// Phase from the last known release.
+    private func settle() {
+        let cur = currentBuild
+        phase = latest.map { $0.build > cur ? Phase.available : Phase.upToDate } ?? .upToDate
     }
 
     /// Downloads, verifies and swaps in the new build, then relaunches into the same search.
     func install(resumeQuery: String) async {
+        guard !isBusy else { return }
         // Always install the newest build, even if a newer one appeared since the last check.
         lines = ["Checking for the newest build…"]
         await check()

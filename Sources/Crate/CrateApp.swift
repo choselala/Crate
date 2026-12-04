@@ -24,6 +24,9 @@ struct CrateApp: App {
         }
         .windowToolbarStyle(.unified)
         .commands {
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesButton(updater: updater)
+            }
             CommandGroup(after: .toolbar) {
                 Button("Stop Search") { engine.cancel() }
                     .keyboardShortcut(".", modifiers: .command)

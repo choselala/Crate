@@ -60,10 +60,12 @@ struct ContentView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { ChyronBar() }
         .tint(Theme.accent)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { UpdateBadge() }
+            ToolbarItem(placement: .primaryAction) { UpdateToolbarItem() }
             ToolbarItem(placement: .primaryAction) { AccountButton() }
         }
         .task {
+            updater.isIdle = { [engine, downloader] in !engine.isSearching && downloader.activeCount == 0 }
+            updater.resumeQuery = { [engine] in engine.text }
             updater.start()
             let handed = Keys.shared.importLocalFile()
             if !handed.isEmpty { engine.status.say("Added " + handed.map(\.title).joined(separator: ", ") + " keys") }

@@ -722,7 +722,7 @@ struct SettingsView: View {
     }
 }
 
-/// Updates tab: the same Updater the toolbar dot uses.
+/// Updates tab: the same Updater the toolbar's Restart to Update button uses.
 struct CrateUpdatesSection: View {
     @Environment(Updater.self) private var updater
     @Environment(SearchEngine.self) private var engine
@@ -735,7 +735,7 @@ struct CrateUpdatesSection: View {
                 Spacer()
                 switch updater.phase {
                 case .available, .failed:
-                    Button(updater.isFailed ? "Try Again" : "Update Now") {
+                    Button(updater.isFailed ? "Try Again" : "Restart to Update") {
                         Task { await updater.install(resumeQuery: engine.text) }
                     }
                     .buttonStyle(.borderedProminent)
@@ -750,20 +750,23 @@ struct CrateUpdatesSection: View {
                 Text(line).font(.caption.monospaced()).foregroundStyle(.secondary)
             }
         } header: { Text("Updates") } footer: {
-            Text("Checks GitHub at launch and every 6 hours.")
+            Text("Checks GitHub every 5 minutes. Restart to Update downloads the new version and relaunches.")
                 .font(.caption).foregroundStyle(.secondary)
-                .help("Update Now downloads the new build, checks its signature, swaps it into Applications and relaunches, re-running your last search.")
+                .help("Restart to Update downloads the new release, checks its signature, swaps it into Applications and relaunches, re-running your last search.")
         }
     }
 
     private var status: String {
         switch updater.phase {
-        case .idle: return "Checks at launch and every 6 hours"
+        case .idle: return "Checks GitHub every 5 minutes"
         case .checking: return "Checking…"
         case .upToDate:
-            if let t = updater.lastChecked { return "Up to date · checked \(t.formatted(.relative(presentation: .named)))" }
+            if let t = updater.lastChecked {
+                let when = Date().timeIntervalSince(t) < 60 ? "just now" : t.formatted(.relative(presentation: .named))
+                return "Up to date · checked \(when)"
+            }
             return "Up to date"
-        case .available: return "Crate \(updater.latest?.version ?? "") is ready"
+        case .available: return "Crate \(updater.latest?.version ?? "") is available"
         case .downloading: return "Downloading…"
         case .installing: return "Installing…"
         case .failed(let why): return why

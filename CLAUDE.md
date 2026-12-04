@@ -61,8 +61,9 @@ Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (ad-h
 - Repo: github.com/choselala/crate (public; no secrets in it). Every push to `main` (code, not *.md/.maintenance)
   → `.github/workflows/build.yml` on macos-latest → `CI=true CRATE_BUILD=<run#> ./build.sh` → release `v0.1.<run#>`
   with `Crate.zip`. `auto/**` branches and PRs build only (the check before merging).
-- `Updater.swift` checks `releases/latest` at launch and every 6 h; toolbar dot (green = current, amber "Update");
-  Update Now downloads with progress + live status, verifies codesign, swaps into /Applications/Crate.app via a
+- `Updater.swift` checks `releases/latest` shortly after launch and every 5 min (If-None-Match/ETag, 304 = nothing new);
+  the toolbar shows nothing until a newer release exists, then "Restart to Update" (the `app-self-update` skill), which
+  downloads with progress + live status, verifies codesign, swaps into /Applications/Crate.app via a
   detached script, relaunches and re-runs the last search (`resumeQuery`). Local builds are build 0 / "0.1-dev",
   so a release always counts as newer. Tested end to end: dev build → 0.1.1 → /Applications.
 - `UsageJournal.swift` writes ~/Downloads/Crate/usage/usage-YYYY-MM.jsonl (toggle in Settings).
@@ -177,6 +178,22 @@ Personal macOS Swift app that searches archive.org better than its site (archive
   never edit it here. Accounts starts with Keys at a Glance (TMDB, OMDb, Tavily; setlist.fm optional); archive.org and each
   key are ServiceRows with logo + dot; `CrateKeyEntry` hides saved keys behind "Change Key…" (with Cancel and Remove Key,
   which replaces the old "empty the field to clear" path). Footers are one line, longer text is in `.help`.
+
+- **2026-12-03 self-update standard (v0.4.38, on the M4):** follows the `app-self-update` skill. `Updater` checks GitHub
+  Releases 3 s after launch and every 5 minutes, sending `If-None-Match` with the last ETag (in memory only, so each
+  launch's first check is a full answer); 304 keeps the last known result (304s don't count against the 60/hour per-IP
+  limit the three Macs share). Check-now signal: every 60 s it reads the mtime of
+  `~/Library/Application Support/AppUpdates/check-now`; newer → check now; text containing "install" → installs by itself
+  once a release is available and Crate is idle (no search, no downloads; `updater.isIdle` set in ContentView).
+  Toolbar: `UpdateToolbarItem` (UI/UpdateViews.swift) in its own `.primaryAction` item before the account button —
+  nothing when current/checking, "Restart to Update" (borderedProminent, small; help = release notes) when available,
+  mini spinner + "Updating…" while downloading/installing, orange triangle on failure. The old dot `UpdateBadge` and its
+  `UpdatePanel` popover were removed (Settings → Updates shows the progress line). App menu: "Check for Updates…" after
+  About (`CheckForUpdatesButton`, `openSettings` + `settingsTab` = updates). Settings → Updates: "Restart to Update",
+  "Up to date · checked just now" (<1 min), footer "Checks GitHub every 5 minutes…". Seen on screen: dev build 0 shows
+  "Restart to Update" in the toolbar and "Crate 0.4.37 is available" in Settings → Updates (opened by the menu item).
+  Not watched: a real click-to-install of this version, the check-now file, a 304 inside the app (curl confirmed
+  GitHub answers 304 to the ETag). Note: Crate has no "quit installs it" (the release zip is only fetched on click).
 
 ## Repo workflow (GitHub is the source of truth)
 - Canonical copy: `~/Developer/Crate` on both Macs (M4 Pro and MacBook Pro M5), remote `github.com/choselala/Crate` (public on purpose; no secrets). Old Downloads copies are archived; never work from them.
