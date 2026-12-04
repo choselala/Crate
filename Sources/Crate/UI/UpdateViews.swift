@@ -22,7 +22,7 @@ struct UpdateToolbarItem: View {
                 ProgressView().controlSize(.mini)
                 Text("Updating…").font(.caption)
             }
-            .help(updater.lines.last ?? "Downloading the new version from GitHub")
+            .help("A new version is being prepared in the background")
         case .failed(let why):
             Image(systemName: "exclamationmark.triangle")
                 .foregroundStyle(.orange)
@@ -39,8 +39,8 @@ struct UpdateToolbarItem: View {
             .filter { !$0.isEmpty }
             .prefix(12)
             .map { "• " + $0 }
-        let head = "Crate \(updater.latest?.version ?? "")"
-        return notes.isEmpty ? head + " is ready" : ([head + " — what's new:"] + notes).joined(separator: "\n")
+        // Crate installs only on click (the zip isn't fetched until then), so no "(Or just quit…)" line.
+        return (["What's new:"] + (notes.isEmpty ? ["• Crate \(updater.latest?.version ?? "")"] : Array(notes))).joined(separator: "\n")
     }
 }
 

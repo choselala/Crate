@@ -195,6 +195,14 @@ Personal macOS Swift app that searches archive.org better than its site (archive
   Not watched: a real click-to-install of this version, the check-now file, a 304 inside the app (curl confirmed
   GitHub answers 304 to the ETag). Note: Crate has no "quit installs it" (the release zip is only fetched on click).
 
+- **2026-12-04 check-now in real time (on the M4):** `Updater.watchTrigger()` watches
+  `~/Library/Application Support/AppUpdates/check-now` itself with a DispatchSource (.write/.extend/.attrib/.delete/.rename,
+  re-armed when the file is replaced, created with "check" if missing); `triggerChanged()` checks when the mtime is newer,
+  and handles "install" (auto-install once idle). The 60 s timer stays as fallback. Tested: `echo check > check-now` →
+  GitHub request 0.5 s later, answered 304 (ETag); after an atomic replace (mv) the new file is watched and still
+  checks within a second. Toolbar help texts now match the `app-self-update` skill ("What's new:\n• …", busy =
+  "A new version is being prepared in the background"); button placement was already right (own .primaryAction, first).
+
 ## Repo workflow (GitHub is the source of truth)
 - Canonical copy: `~/Developer/Crate` on both Macs (M4 Pro and MacBook Pro M5), remote `github.com/choselala/Crate` (public on purpose; no secrets). Old Downloads copies are archived; never work from them.
 - Start of every session: `git pull --ff-only`. If it fails, stop and tell the user.

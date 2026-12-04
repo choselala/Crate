@@ -44,7 +44,7 @@ final class Updater {
     @ObservationIgnored private var triggerSeen = Date.distantPast
 
     /// "Check now" signal shared by all of Adam's apps: a script touches this file (over ssh);
-    /// every app sees it within a minute and checks right away. Text containing "install" = install once idle.
+    /// every app sees it within a second (file watch; 60 s fallback) and checks right away. Text containing "install" = install once idle.
     static let triggerFile = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/AppUpdates/check-now")
     static func triggerDate() -> Date? {
@@ -56,7 +56,8 @@ final class Updater {
 
     var isBusy: Bool { phase == .downloading || phase == .installing }
 
-    /// Checks shortly after launch and then every 5 minutes; watches the check-now file every 60 s.
+    /// Checks shortly after launch and then every 5 minutes; watches the check-now file in real time
+    /// (plus a 60 s fallback, which also drives the idle auto-install).
     func start() {
         guard !started else { return }
         started = true
@@ -68,20 +69,57 @@ final class Updater {
             }
         }
         triggerSeen = Self.triggerDate() ?? Date()
+        watchTrigger()
         Task {
             while true {
                 try? await Task.sleep(for: .seconds(60))
-                if let d = Self.triggerDate(), d > triggerSeen {
-                    triggerSeen = d
-                    autoInstall = Self.triggerWantsInstall()
-                    await check()
-                }
+                await triggerChanged()
                 if autoInstall, phase == .available, isIdle() {
                     autoInstall = false
                     await install(resumeQuery: resumeQuery())
                 }
             }
         }
+    }
+
+    /// The signal file changed (or the minute timer asks): check GitHub now if it's newer than the last one seen.
+    func triggerChanged() async {
+        guard let d = Self.triggerDate(), d > triggerSeen else { return }
+        triggerSeen = d
+        autoInstall = Self.triggerWantsInstall()
+        await check()
+        if autoInstall, phase == .available, isIdle() {
+            autoInstall = false
+            await install(resumeQuery: resumeQuery())
+        }
+    }
+
+    /// Real time: watch the check-now file itself (a folder watch misses `echo > file`), so a ping after a push
+    /// (the shared git hook → ping-all-macs.sh) lights up Restart to Update within seconds.
+    @ObservationIgnored private var watcher: DispatchSourceFileSystemObject?
+    private func watchTrigger() {
+        watcher?.cancel(); watcher = nil
+        let f = Self.triggerFile
+        if !FileManager.default.fileExists(atPath: f.path) {
+            try? FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Data("check\n".utf8).write(to: f)
+            triggerSeen = Self.triggerDate() ?? Date()
+        }
+        let fd = open(f.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .extend, .attrib, .delete, .rename], queue: .main)
+        src.setEventHandler { [weak self, weak src] in
+            let ev = src?.data ?? []
+            let gone = ev.contains(.delete) || ev.contains(.rename)
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                if gone { self?.watchTrigger() }   // replaced: watch the new file
+                await self?.triggerChanged()
+            }
+        }
+        src.setCancelHandler { close(fd) }
+        src.resume()
+        watcher = src
     }
 
     /// "Check for Updates…" and Check Now: always asks GitHub (still with the ETag).
