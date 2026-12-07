@@ -141,7 +141,21 @@ Personal macOS Swift app that searches archive.org better than its site (archive
   (not needed where xcode-select already points at Xcode). Recent: downloads folder moved to
   `~/Downloads/Crate Downloads`, history clearing, sign-in pop-up window, clearer network diagnostics.
   Daily tune-ups run until 2026-12-20 (`.maintenance/LOG.md`), then monthly.
-- **Next:** TV News Archive caption search (jump-to-moment); panel-by-panel comics; 78s jukebox label art;
+- **Next:**
+  1. **Get Crate's own files out of ~/Downloads (Adam, 2026-12-07: "downloads is for downloads").** App files belong in
+     iCloud Drive → `Claude/Apps/Crate/` (`~/Library/Mobile Documents/com~apple~CloudDocs/Claude/Apps/Crate/`, see
+     `Claude/Apps/README.md`). Change:
+     - `UsageJournal.swift`: write to `Claude/Apps/Crate/usage/`, one file per Mac per month
+       (`usage-YYYY-MM-<hostname>.jsonl`) so two Macs never write the same iCloud file. On launch, move any existing
+       `~/Downloads/Crate/usage/*.jsonl` there once (rename with this Mac's host name, don't overwrite).
+     - `Keys.importLocalFile()`: read the hand-off from `Claude/Apps/Crate/keys.local.json` instead of `~/Downloads/Crate/`.
+     - Update the Settings help text, the comments, this file (lines about ~/Downloads/Crate) and `.maintenance/RUNBOOK.md`
+       (usage journal path, now in iCloud and readable from any Mac).
+     - Keep downloads where they are: `~/Downloads/Crate Downloads/` is real downloads and stays.
+     - When the new build is running on this Mac and the usage files have moved, delete the `~/Downloads/Crate` symlink (it
+       points to ~/Developer/Crate; remove only the link, `rm ~/Downloads/Crate`, never the target) and say so. Do the same on the other Mac.
+     - Verify: build, launch, do a search, and check that a line lands in `Claude/Apps/Crate/usage/` and nothing new appears in ~/Downloads.
+  2. TV News Archive caption search (jump-to-moment); panel-by-panel comics; 78s jukebox label art;
   keep `Net.rates` honest if `net_pushback` shows up. Wayback stays paused.
 - **2026-11-30 signing:** builds are signed with the Apple Development identity (Team ID WM293Z6C4D) via `SIGN_ID` in the build script, so Keychain "Always Allow" and Little Snitch rules survive rebuilds. The proof test (the `stable-app-signing` skill) passed: no prompts after real rebuilds. Added File ▸ Show Downloads Folder (⌥⌘L). The commits are local-only until the user OKs a push (a push ships a release); CI releases stay ad-hoc signed.
 
