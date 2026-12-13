@@ -9,6 +9,7 @@ struct CrateApp: App {
     @State private var updater = Updater()
 
     init() {
+        AppLog.start()
         NSApplication.shared.setActivationPolicy(.regular)
         DispatchQueue.main.async { NSApp.activate() }
     }
