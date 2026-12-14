@@ -135,6 +135,7 @@ Personal macOS Swift app that searches archive.org better than its site (archive
 - Keep a short "Status / Next steps" section at the bottom of this file up to date at the end of each session, so the next session (or the Claude chat) can pick up where you left off.
 
 ## Status / Next steps
+- **2026-12-14: app icon** (columned archive building, dark brown on beige; an original drawing). `Support/AppIcon.icon` (Icon Composer master) and `Support/AppIcon.icns` are copies of the masters kept with the other app icons; change the icon there, then copy both again. `build.sh` compiles the `.icon` with `actool` into `Assets.car` (glass look, dark/tinted/clear modes; needs Xcode 26+ and full paths) and adds `CFBundleIconName` and `CFBundleIconFile` to the built Info.plist; if actool fails (older Xcode on the CI runner, say) the `.icns` alone is used. Checked locally: `build/Crate.app` builds, is signed and shows the new icon through macOS's icon service. Not checked: the Dock, and whether the CI runner's Xcode compiled the `.icon` or fell back to the `.icns`.
 - **Status (2026-11-30):** code @ 47ecb49 (later commits are CLAUDE.md only), latest release v0.1.31. Local build
   EXIT 0, no errors or warnings; app opens normally to Discover (Watching shelf, On this day, starters). On a Mac whose
   xcode-select points at CommandLineTools, build with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`

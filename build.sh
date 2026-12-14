@@ -35,6 +35,23 @@ if [ "$BUILD" != "0" ]; then VERSION="$BASE.$BUILD"; else VERSION="$BASE-dev"; f
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 echo "→ version $VERSION (build $BUILD)"
+# App icon (from the Adonis repo, icons/final). AppIcon.icns shows on every macOS; compiling AppIcon.icon
+# (needs Xcode 26 or later) adds the glass look with dark and tinted modes. If that step fails, the .icns is used.
+# actool needs full paths: it resolves relative ones against its own background helper's folder.
+mkdir -p "$APP/Contents/Resources"
+RES="$(cd "$APP/Contents/Resources" && pwd)"
+if [ -d Support/AppIcon.icon ] && xcrun actool "$PWD/Support/AppIcon.icon" --compile "$RES" --app-icon AppIcon \
+     --include-all-app-icons --platform macosx --target-device mac --minimum-deployment-target 14.0 \
+     --output-partial-info-plist "$(mktemp -d)/icon.plist" --output-format human-readable-text >/dev/null 2>&1 \
+   && [ -f "$RES/Assets.car" ]; then
+  /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string AppIcon" "$APP/Contents/Info.plist"
+else
+  rm -f "$RES/Assets.car"
+fi
+if [ -f Support/AppIcon.icns ]; then
+  cp Support/AppIcon.icns "$RES/AppIcon.icns"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$APP/Contents/Info.plist"
+fi
 codesign --force --deep --sign "$SIGN_ID" "$APP" >/dev/null
 
 echo "✓ build/Crate.app"
