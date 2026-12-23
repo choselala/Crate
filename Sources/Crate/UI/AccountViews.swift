@@ -42,6 +42,8 @@ struct SignInSheet: View {
 struct WebPage: NSViewRepresentable {
     let url: URL
     var css: String? = nil
+    /// Left and right always go to the page (archive.org's reader turns pages with them), wherever the focus was.
+    var arrowKeys = false
     var onLoad: (WKWebView) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(onLoad: onLoad) }
@@ -54,7 +56,7 @@ struct WebPage: NSViewRepresentable {
             let js = "var s=document.createElement('style');s.textContent=`\(css)`;document.documentElement.appendChild(s);"
             cfg.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         }
-        let v = WKWebView(frame: .zero, configuration: cfg)
+        let v = arrowKeys ? ArrowKeyWebView(frame: .zero, configuration: cfg) : WKWebView(frame: .zero, configuration: cfg)
         v.navigationDelegate = context.coordinator
         v.uiDelegate = context.coordinator
         v.allowsBackForwardNavigationGestures = true
@@ -89,6 +91,27 @@ struct WebPage: NSViewRepresentable {
         func webViewDidClose(_ webView: WKWebView) {
             popups.filter { $0.contentView === webView }.forEach { $0.close() }
             popups.removeAll { $0.contentView === webView }
+        }
+    }
+}
+
+/// The page only hears the keyboard while it has the focus, and a new window doesn't give it that.
+/// So an arrow key pressed in this window first moves the focus to the page, unless it is there already.
+final class ArrowKeyWebView: WKWebView {
+    private var monitor: Any?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        guard window != nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if let self, let window = self.window, event.window === window, event.keyCode == 123 || event.keyCode == 124,
+               event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
+               (window.firstResponder as? NSView)?.isDescendant(of: self) != true {
+                window.makeFirstResponder(self)
+            }
+            return event
         }
     }
 }
@@ -145,7 +168,8 @@ struct LendingReaderView: View {
                 }
             } else if reading || account.loan(target.identifier) != nil {
                 WebPage(url: URL(string: "https://archive.org/details/\(target.identifier)?view=theater#page/n0/mode/2up")!,
-                        css: "ia-topnav, .topnav, #topnav, header.ia-header, .ia-banners, #theatre-ia-wrap > .container-ia > .row:first-child { display:none !important; }")
+                        css: "ia-topnav, .topnav, #topnav, header.ia-header, .ia-banners, #theatre-ia-wrap > .container-ia > .row:first-child { display:none !important; }",
+                        arrowKeys: true)
             } else if let a = availability {
                 panel(title: "Borrow this book",
                       text: a.canBorrow || a.canBrowse ? "Free with your archive.org account." :

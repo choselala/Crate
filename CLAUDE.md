@@ -141,6 +141,9 @@ Personal macOS Swift app that searches archive.org better than its site (archive
 - Keep a short "Status / Next steps" section at the bottom of this file up to date at the end of each session, so the next session (or the Claude chat) can pick up where you left off.
 
 ## Status / Next steps
+- **2026-12-23: arrow keys turn pages in borrowed books.** `ArrowKeyWebView` (UI/AccountViews.swift) gives the page the keyboard focus when
+  left or right is pressed in its window; archive.org's reader does the turning. Tested with a free book, not yet in a real loan.
+  Testing web views: the window must be visible, macOS pauses hidden pages and nothing turns.
 - **2026-12-23: Crate's own files left ~/Downloads.** `CrateFiles.shared` (Services/CrateFiles.swift) = iCloud Drive/Claude/Apps/Crate.
   The usage journal is one file per Mac per month there, written off the main
   thread and append-only (it used to replace the whole file when it couldn't be opened). The first launch moves the old files over,
