@@ -4,8 +4,17 @@ import Security
 /// Generic passwords in the login Keychain. The service is passed in verbatim by each app: existing items are tied to
 /// the exact string (and to the bundle id), so it is never derived or normalised here.
 public struct Keychain: Sendable {
+    public enum Access: Sendable {
+        /// The system's default.
+        case standard
+        /// Readable once the Mac has been unlocked after a restart; never leaves this Mac.
+        case thisDeviceAfterFirstUnlock
+    }
+
     public let service: String
-    public init(service: String) { self.service = service }
+    public let access: Access
+    /// - access: applied to items as they are written; existing items keep theirs.
+    public init(service: String, access: Access = .standard) { self.service = service; self.access = access }
 
     private func base(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
@@ -30,6 +39,9 @@ public struct Keychain: Sendable {
         guard !value.isEmpty else { return deleted == errSecSuccess || deleted == errSecItemNotFound }
         var add = base(account)
         add[kSecValueData as String] = Data(value.utf8)
+        if access == .thisDeviceAfterFirstUnlock {
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        }
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 }

@@ -20,13 +20,46 @@ public actor PoliteNet {
         case http(Int, String)
         case paused(String, Int, app: String)
         case botCheck(String, app: String)
+        /// Only with `Behavior.reportsSignedOut`.
+        case signedOut(String, app: String)
+        /// Only with `Behavior.retries` off: the first "slow down" answer, with its Retry-After in seconds.
+        case slowDown(String, retryAfter: TimeInterval?, app: String)
         public var errorDescription: String? {
             switch self {
             case .http(let code, let host): "\(host) answered \(code)"
             case .paused(let host, let secs, let app): "\(host) asked \(app) to slow down; paused for \(secs) s"
             case .botCheck(let host, let app): "\(host) showed a bot check; \(app) paused it for 30 min instead of retrying"
+            case .signedOut(let host, let app): "\(host) signed \(app) out"
+            case .slowDown(let host, _, let app): "\(host) asked \(app) to slow down"
             }
         }
+    }
+
+    /// How cautious the client is. `standard` suits open APIs; `signedIn` suits sites the user has an account on.
+    public struct Behavior: Sendable {
+        /// Requests per second for a site without its own rate.
+        public var defaultRate: Double = 4
+        /// Timeouts, 5xx and "slow down" are tried up to three times. Off: every request is sent once, and
+        /// "slow down" pauses the site for its Retry-After (5 min without one, 1 h at most); plain 403s never pause it.
+        public var retries = true
+        /// Any HTML page where JSON was expected is a bot check, not only one with the usual words.
+        public var anyHTMLIsBotCheck = false
+        /// A 401, or landing on a sign-in page where JSON was expected, is `NetError.signedOut`; the site isn't paused.
+        public var reportsSignedOut = false
+        /// Off: cookies are neither kept nor sent, unless a request carries its own Cookie header.
+        public var cookies = true
+
+        public init() {}
+        public static let standard = Behavior()
+        public static let signedIn: Behavior = {
+            var b = Behavior()
+            b.defaultRate = 1
+            b.retries = false
+            b.anyHTMLIsBotCheck = true
+            b.reportsSignedOut = true
+            b.cookies = false
+            return b
+        }()
     }
 
     private struct SiteHealth { var ok = 0, slowed = 0, refused = 0, failed = 0, botChecks = 0, lastError = "" }
@@ -43,14 +76,17 @@ public actor PoliteNet {
     private let expectsJSON: @Sendable (URLRequest) -> Bool
     private let onPushback: @Sendable (Pushback) -> Void
     private let session: URLSession
-    private let cacheDir: URL
+    private let cacheDir: URL?
+    private let behavior: Behavior
 
     /// - appName: used in error messages.
     /// - rates: requests per second, per site; 4 for any other site.
-    /// - cacheDir: where `cacheFor:` answers are kept.
+    /// - cacheDir: where `cacheFor:` answers are kept; nil keeps none.
+    /// - behavior: retries, bot checks, sign-outs and cookies.
     /// - siteKey: host → the name its rate, pauses and health are kept under, for a site with many hosts.
     /// - expectsJSON: requests whose answer should be JSON, so an HTML page may be a bot check.
-    public init(appName: String, userAgent: String, rates: [String: Double], cacheDir: URL,
+    public init(appName: String, userAgent: String, rates: [String: Double], cacheDir: URL?,
+                behavior: Behavior = .standard,
                 configuration: URLSessionConfiguration = .default,
                 siteKey: @escaping @Sendable (String) -> String = { $0 },
                 expectsJSON: @escaping @Sendable (URLRequest) -> Bool = PoliteNet.usuallyJSON,
@@ -61,7 +97,12 @@ public actor PoliteNet {
         self.expectsJSON = expectsJSON
         self.onPushback = onPushback
         self.cacheDir = cacheDir
-        try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+        self.behavior = behavior
+        if let cacheDir { try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true) }
+        if !behavior.cookies {
+            configuration.httpCookieStorage = nil
+            configuration.httpShouldSetCookies = false
+        }
         configuration.httpAdditionalHeaders = ["User-Agent": userAgent, "Accept-Encoding": "gzip, deflate, br"]
         configuration.timeoutIntervalForRequest = 30
         configuration.httpMaximumConnectionsPerHost = 6
@@ -83,6 +124,13 @@ public actor PoliteNet {
         let data = try await task.value
         if ttl != nil { writeCache(key, data) }
         return data
+    }
+
+    /// The answer with its status and headers, for conditional requests (a 304 is returned, not thrown). Never cached
+    /// by `cacheFor:` or shared between callers, so a request's own headers always count.
+    /// - expectJSON: overrides `expectsJSON` for this request.
+    public func response(_ request: URLRequest, expectJSON: Bool? = nil) async throws -> (Data, HTTPURLResponse) {
+        try await perform(request, expectJSON: expectJSON ?? expectsJSON(request), allowNotModified: true)
     }
 
     public func get(_ url: URL, headers: [String: String] = [:], cacheFor ttl: TimeInterval? = nil) async throws -> Data {
@@ -112,6 +160,10 @@ public actor PoliteNet {
     // MARK: Sending
 
     private func send(_ request: URLRequest) async throws -> Data {
+        try await perform(request, expectJSON: expectsJSON(request), allowNotModified: false).0
+    }
+
+    private func perform(_ request: URLRequest, expectJSON: Bool, allowNotModified: Bool) async throws -> (Data, HTTPURLResponse) {
         let host = siteKey(request.url?.host ?? "")
         var delay: Double = 1
         for attempt in 0..<3 {
@@ -124,24 +176,35 @@ public actor PoliteNet {
                 (data, resp) = try await session.data(for: request)
             } catch {
                 bump(host) { $0.failed += 1; $0.lastError = (error as? URLError).map { "network \($0.code.rawValue)" } ?? "network" }
-                if attempt < 2, (error as? URLError)?.code == .timedOut || (error as? URLError)?.code == .networkConnectionLost {
+                if behavior.retries, attempt < 2, (error as? URLError)?.code == .timedOut || (error as? URLError)?.code == .networkConnectionLost {
                     try await Task.sleep(for: .seconds(delay)); delay *= 2; continue
                 }
                 throw error
             }
-            let http = resp as? HTTPURLResponse
-            let code = http?.statusCode ?? 0
-            if (200..<300).contains(code) {
-                if Self.looksLikeBotCheck(data, http, expectingJSON: expectsJSON(request)) {
-                    return try tripBotCheck(host)
+            guard let http = resp as? HTTPURLResponse else {
+                bump(host) { $0.failed += 1; $0.lastError = "HTTP 0" }
+                throw NetError.http(0, host)
+            }
+            let code = http.statusCode
+            if (200..<300).contains(code) || code == 304 && allowNotModified {
+                if behavior.reportsSignedOut, expectJSON, Self.looksLikeHTML(data, http), Self.looksLikeSignIn(http.url) {
+                    throw signedOut(host, code)
                 }
+                if isBotCheck(data, http, expectingJSON: expectJSON) { throw tripBotCheck(host) }
                 strikes[host] = 0
                 bump(host) { $0.ok += 1 }
-                return data
+                return (data, http)
             }
+            if code == 401, behavior.reportsSignedOut { throw signedOut(host, code) }
             if code == 429 || code == 503 {
                 bump(host) { $0.slowed += 1 }
-                let retryAfter = http?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? delay * 2
+                let asked = http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
+                if !behavior.retries {
+                    pausedUntil[host] = Date().addingTimeInterval(min(asked ?? 300, 3600))
+                    journal(host, code)
+                    throw NetError.slowDown(host, retryAfter: asked, app: appName)
+                }
+                let retryAfter = asked ?? delay * 2
                 let wait = min(max(retryAfter, 1), 120)
                 strikes[host, default: 0] += 1
                 journal(host, code)
@@ -156,12 +219,13 @@ public actor PoliteNet {
             if code == 403 {
                 bump(host) { $0.refused += 1; $0.lastError = "HTTP 403" }
                 journal(host, code)
-                if Self.looksLikeBotCheck(data, http, expectingJSON: true) { return try tripBotCheck(host) }
+                // Standard: a challenge page counts even where JSON wasn't expected; its words are specific enough.
+                if isBotCheck(data, http, expectingJSON: behavior.anyHTMLIsBotCheck ? expectJSON : true) { throw tripBotCheck(host) }
                 strikes[host, default: 0] += 1
-                if strikes[host, default: 0] >= 3 { pausedUntil[host] = Date().addingTimeInterval(600) }
+                if behavior.retries, strikes[host, default: 0] >= 3 { pausedUntil[host] = Date().addingTimeInterval(600) }
                 throw NetError.http(code, host)
             }
-            if code >= 500, attempt < 2 {
+            if behavior.retries, code >= 500, attempt < 2 {
                 bump(host) { $0.failed += 1; $0.lastError = "HTTP \(code)" }
                 try await Task.sleep(for: .seconds(delay)); delay *= 2; continue
             }
@@ -172,16 +236,27 @@ public actor PoliteNet {
         throw NetError.http(0, host)
     }
 
-    private func tripBotCheck(_ host: String) throws -> Data {
+    private func signedOut(_ host: String, _ code: Int) -> NetError {
+        bump(host) { $0.failed += 1; $0.lastError = "signed out" }
+        journal(host, code)
+        return .signedOut(host, app: appName)
+    }
+
+    private func isBotCheck(_ data: Data, _ http: HTTPURLResponse, expectingJSON: Bool) -> Bool {
+        behavior.anyHTMLIsBotCheck ? expectingJSON && Self.looksLikeHTML(data, http)
+            : Self.looksLikeBotCheck(data, http, expectingJSON: expectingJSON)
+    }
+
+    private func tripBotCheck(_ host: String) -> NetError {
         bump(host) { $0.botChecks += 1 }
         pausedUntil[host] = Date().addingTimeInterval(1800)
         journal(host, -1)
-        throw NetError.botCheck(host, app: appName)
+        return .botCheck(host, app: appName)
     }
 
     /// Spaces requests to one site evenly at its allowed rate.
     private func waitForSlot(_ host: String) async throws {
-        let rate = rates[host] ?? 4
+        let rate = rates[host] ?? behavior.defaultRate
         let now = Date()
         let slot = max(now, nextSlot[host] ?? now)
         nextSlot[host] = slot.addingTimeInterval(1 / rate)
@@ -218,6 +293,19 @@ public actor PoliteNet {
             .contains { head.contains($0) }
     }
 
+    /// By content type, or by the first bytes when a site mislabels its page.
+    static func looksLikeHTML(_ data: Data, _ resp: HTTPURLResponse) -> Bool {
+        if resp.value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("text/html") == true { return true }
+        let head = String(decoding: data.prefix(256), as: UTF8.self).lowercased()
+        return head.contains("<!doctype html") || head.contains("<html")
+    }
+
+    /// The address a request ended up at after redirects.
+    static func looksLikeSignIn(_ url: URL?) -> Bool {
+        let u = url?.absoluteString.lowercased() ?? ""
+        return u.contains("/login") || u.contains("signin") || u.contains("accounts.google.com")
+    }
+
     private static func key(_ r: URLRequest) -> String {
         var s = (r.httpMethod ?? "GET") + " " + (r.url?.absoluteString ?? "")
         if let b = r.httpBody { s += " " + String(decoding: b, as: UTF8.self) }
@@ -225,13 +313,13 @@ public actor PoliteNet {
     }
 
     private func readCache(_ key: String, ttl: TimeInterval) -> Data? {
-        let f = cacheDir.appendingPathComponent(key)
+        guard let f = cacheDir?.appendingPathComponent(key) else { return nil }
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: f.path),
               let date = attrs[.modificationDate] as? Date, Date().timeIntervalSince(date) < ttl else { return nil }
         return try? Data(contentsOf: f)
     }
 
     private func writeCache(_ key: String, _ data: Data) {
-        try? data.write(to: cacheDir.appendingPathComponent(key), options: .atomic)
+        if let cacheDir { try? data.write(to: cacheDir.appendingPathComponent(key), options: .atomic) }
     }
 }

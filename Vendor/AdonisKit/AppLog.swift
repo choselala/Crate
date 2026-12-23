@@ -111,12 +111,14 @@ public enum AppLog {
             let url = fileURL
             if !fm.fileExists(atPath: url.path) { fm.createFile(atPath: url.path, contents: nil) }
             guard let h = try? FileHandle(forWritingTo: url) else { return }
-            h.seekToEndOfFile()
-            h.write(data + Data("\n".utf8))
+            // The throwing calls: the old ones raise an exception Swift can't catch when iCloud
+            // (or a full disk) refuses the write, and the app dies over a log line.
+            _ = try? h.seekToEnd()
+            try? h.write(contentsOf: data + Data("\n".utf8))
             try? h.close()
         }
         // A crash line is written right here, not through the queue: the crash may have come from
-        // inside a queued write (FileHandle raises on a full disk), and waiting on it would hang.
+        // inside a queued write, and waiting on it would hang.
         if wait { append() } else { queue.async(execute: append) }
     }
 }
