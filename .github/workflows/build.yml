@@ -1,10 +1,11 @@
 name: Build
 
-# main → build, zip and publish a release the app offers as a one-click update.
+# Releases are normally built by the owner's always-on Mac (tools/release.sh), which watches main.
 # auto/** (scheduled improvement branches) and PRs → build only, as a check before merging.
+# Backup when that Mac is down: run this workflow by hand on main and it publishes the release.
 on:
   push:
-    branches: [main, "auto/**"]
+    branches: ["auto/**"]
     paths-ignore: [".maintenance/**", "**.md"]
   pull_request:
   workflow_dispatch:
@@ -21,6 +22,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build number is the commit count
 
       - name: Use the newest Xcode on the runner
         run: |
@@ -33,8 +36,7 @@ jobs:
       - name: Build Crate.app
         env:
           CI: "true"
-          CRATE_BUILD: ${{ github.run_number }}
-        run: ./build.sh
+        run: CRATE_BUILD="$(git rev-list --count HEAD)" ./build.sh
 
       - name: Zip
         run: ditto -c -k --keepParent build/Crate.app Crate.zip

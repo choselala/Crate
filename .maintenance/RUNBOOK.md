@@ -40,7 +40,8 @@ Goal: make Crate feel a little better each run — evolution, not revolution. To
 - Work on branch `auto/YYYY-MM-DD`. Push it; GitHub Actions builds it on macOS. Poll
   `https://api.github.com/repos/choselala/crate/actions/runs?branch=auto/YYYY-MM-DD&per_page=1` (public, no auth)
   until completed (max ~20 min). If `conclusion` is success, fast-forward main:
-  `git push origin auto/YYYY-MM-DD:main` → that publishes a release the app offers as a one-click update.
+  `git push origin auto/YYYY-MM-DD:main` → within about 5 minutes the owner's always-on Mac publishes it as a one-click update
+  (tools/release.sh). No new release after 30 min: run the Build workflow by hand on main (backup).
   If it fails, fix once from the job log (`/actions/runs/<id>/jobs`), else leave main alone and log why.
 - The commit message on main becomes the release notes the owner sees: first line = what he'll notice, in plain
   words; then 1–3 bullets. No jargon, no file names.

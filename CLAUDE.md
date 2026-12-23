@@ -61,9 +61,13 @@ Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (sign
 - Test in Crate with computer_app_* tools; the status-line popover (click the chyron) shows every query and count.
 
 ## Releases and updates (live since 2026-11-29)
-- Repo: github.com/choselala/crate (public; no secrets in it). Every push to `main` (code, not *.md/.maintenance)
-  → `.github/workflows/build.yml` on macos-latest → `CI=true CRATE_BUILD=<run#> ./build.sh` → release `v0.1.<run#>`
-  with `Crate.zip`. `auto/**` branches and PRs build only (the check before merging).
+- Repo: github.com/choselala/crate (public; no secrets in it). **The M1 publishes releases (since 2026-12-23):** LaunchAgent
+  `local.crate.releaser` looks at `main` every 5 minutes and, when code (not *.md/.maintenance) changed since the last release tag,
+  runs `tools/release.sh` in its own clone → release `v0.4.<commit count>` with `Crate.zip`, then signals all Macs to check.
+  Release now: `ssh m1 'launchctl kickstart gui/$(id -u)/local.crate.releaser'`. Log: `~/Library/Logs/crate-releaser.log` on the M1;
+  a build that fails 3 times stops until the next commit and shows a red mark on the commit. Set up or remove: `tools/install-releaser.sh [remove]`.
+  Releases stay ad-hoc signed: the Apple Development certificate contains the owner's email address and releases are public.
+- `.github/workflows/build.yml` only checks `auto/**` branches and PRs. Backup when the M1 is down: `gh workflow run build.yml --ref main`.
 - `Updater.swift` checks `releases/latest` shortly after launch and every 5 min (If-None-Match/ETag, 304 = nothing new);
   the toolbar shows nothing until a newer release exists, then "Restart to Update" (the `app-self-update` skill), which
   downloads with progress + live status, verifies codesign, swaps into /Applications/Crate.app via a

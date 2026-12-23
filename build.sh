@@ -1,14 +1,17 @@
 #!/bin/bash
 # Builds Crate.app into ./build
 #   Local:  ./build.sh  (or double-click build.command) — quits the running copy, rebuilds, reopens.
-#   CI:     CI=true CRATE_BUILD=<run number> ./build.sh — versioned release build, nothing opened.
+#   CI:     CI=true CRATE_BUILD=<commit count> ./build.sh — versioned release build, nothing opened.
 set -euo pipefail
 # Sign with this Mac's Apple Development identity so Keychain "Always Allow" and Little Snitch
 # rules survive rebuilds: ad-hoc and self-signed builds are tied to each build's cdhash, a Team ID
 # is not. Falls back to ad-hoc when there's no such identity (e.g. CI).
-SIGN_ID="-"
-DEV_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development:/{print $2; exit}' || true)"
-[ -n "$DEV_ID" ] && SIGN_ID="$DEV_ID"
+# SIGN_ID=- asks for ad-hoc: public releases, because the certificate contains an email address.
+if [ -z "${SIGN_ID:-}" ]; then
+  SIGN_ID="-"
+  DEV_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development:/{print $2; exit}' || true)"
+  if [ -n "$DEV_ID" ]; then SIGN_ID="$DEV_ID"; fi
+fi
 cd "$(dirname "$0")"
 
 if [ "${CI:-}" != "true" ] && pgrep -x Crate >/dev/null; then
@@ -28,7 +31,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/Crate" "$APP/Contents/MacOS/Crate"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 
-# Release builds are numbered by CI (0.1.<n>, build <n>); local builds are build 0, so any release counts as newer.
+# Release builds are numbered by commit count (0.4.<n>, build <n>); local builds are build 0, so any release counts as newer.
 BUILD="${CRATE_BUILD:-0}"
 BASE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
 if [ "$BUILD" != "0" ]; then VERSION="$BASE.$BUILD"; else VERSION="$BASE-dev"; fi
