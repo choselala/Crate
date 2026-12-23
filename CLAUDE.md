@@ -1,11 +1,11 @@
 # Crate — handoff notes
 
 Personal macOS app (Swift package, SwiftUI, macOS 26+) for searching archive.org better than its own site.
-Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (ad-hoc signed, opens automatically).
+Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (signed with Apple Development; only GitHub's release builds are ad-hoc; opens automatically).
 
 ## Codebase
 - **Build/run:** `./build.sh > build.log 2>&1; tail -3 build.log` (quits running Crate, `swift build -c release`,
-  assembles + ad-hoc signs `build/Crate.app`, opens it). Errors: `grep error: build.log`. CI form:
+  assembles + signs `build/Crate.app`, opens it). Errors: `grep error: build.log`. CI form:
   `CI=true CRATE_BUILD=<n> ./build.sh` (no open). `build.command` = double-click wrapper. No test target.
 - **Layout:** `Package.swift` (one executable target, Swift 5 language mode, links FoundationModels + NaturalLanguage);
   `Support/Info.plist` (version base; build.sh stamps `<base>.<n>` or `<base>-dev`); `Sources/Crate/`:
