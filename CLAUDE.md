@@ -67,7 +67,9 @@ Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (sign
   Release now: `ssh m1 'launchctl kickstart gui/$(id -u)/local.crate.releaser'`. Log: `~/Library/Logs/crate-releaser.log` on the M1;
   a build that fails 3 times stops until the next commit and shows a red mark on the commit. Set up or remove: `tools/install-releaser.sh [remove]`.
   Releases stay ad-hoc signed: the Apple Development certificate contains the owner's email address and releases are public.
-- `.github/workflows/build.yml` only checks `auto/**` branches and PRs. Backup when the M1 is down: `gh workflow run build.yml --ref main`.
+- **No GitHub-hosted Mac runners (Adam, 2026-12-23; the `no-github-mac-runners` skill).** The M1 also builds new `auto/**` branches (`tools/check-branches.sh`)
+  and marks the commit "Build check". Before merging a PR: build it on your own Mac. Backup when the M1 is down: `tools/install-releaser.sh` on the M4 or M5,
+  then `tools/install-releaser.sh remove` when the M1 is back.
 - `Updater.swift` checks `releases/latest` shortly after launch and every 5 min (If-None-Match/ETag, 304 = nothing new);
   the toolbar shows nothing until a newer release exists, then "Restart to Update" (the `app-self-update` skill), which
   downloads with progress + live status, verifies codesign, swaps into /Applications/Crate.app via a
@@ -88,7 +90,7 @@ Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (sign
   Application Support/Crate/keys.json (not the keychain: re-signed updates would re-prompt). On first launch Crate
   tries a one-time import from the login keychain (Retitle saved both) — macOS asks the owner once.
 - Device sync gotcha: the first `device_commit_files` after a pause often lands stale — commit twice, verify md5.
-- Faster loop when the Mac isn't needed: push to `auto/<date>-session`, wait for the Actions build, then
+- Faster loop when the Mac isn't needed: push to `auto/<date>-session`, wait for the M1's green "Build check" on the commit, then
   `git push origin auto/…:main` to release, and install via the app's Update button.
 
 ## Added 2026-11-29 evening (v0.1.14+)

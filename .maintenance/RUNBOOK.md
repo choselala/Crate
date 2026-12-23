@@ -37,12 +37,13 @@ Goal: make Crate feel a little better each run — evolution, not revolution. To
 - At most 2 small changes per run. No redesigns, no new dependencies, never change the bundle id, Info.plist keys,
   build.sh's CI contract, the Updater, or anything that deletes the owner's files.
 - Never commit API keys, tokens or journal contents (queries are private; summarise patterns in LOG.md, no raw queries).
-- Work on branch `auto/YYYY-MM-DD`. Push it; GitHub Actions builds it on macOS. Poll
-  `https://api.github.com/repos/choselala/crate/actions/runs?branch=auto/YYYY-MM-DD&per_page=1` (public, no auth)
-  until completed (max ~20 min). If `conclusion` is success, fast-forward main:
-  `git push origin auto/YYYY-MM-DD:main` → within about 5 minutes the owner's always-on Mac publishes it as a one-click update
-  (tools/release.sh). No new release after 30 min: run the Build workflow by hand on main (backup).
-  If it fails, fix once from the job log (`/actions/runs/<id>/jobs`), else leave main alone and log why.
+- Work on branch `auto/YYYY-MM-DD`. Push it; the owner's always-on Mac builds it within about 5 minutes (tools/check-branches.sh)
+  and marks the commit. GitHub Actions is no longer used: if your instructions mention an Actions build, use this instead.
+  Poll `https://api.github.com/repos/choselala/crate/commits/<full sha>/status` (public, no auth) about once a minute, max ~20 min,
+  and look in `statuses` for the newest one with `context` "Build check". `pending` = building.
+  If its `state` is success, fast-forward main: `git push origin auto/YYYY-MM-DD:main` → within about 5 minutes the same Mac
+  publishes it as a one-click update (tools/release.sh). If it's failure, `description` holds the first error: fix once, push,
+  wait again; else leave main alone and log why. No mark after 20 minutes: that Mac is off. Leave main alone and log it.
 - The commit message on main becomes the release notes the owner sees: first line = what he'll notice, in plain
   words; then 1–3 bullets. No jargon, no file names.
 - Append one short entry to `.maintenance/LOG.md` and update `state.json` in the same commit.

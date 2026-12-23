@@ -51,4 +51,4 @@ main() {
   # Optional, outside the repo: tells the owner's other Macs to look for the update now instead of within 5 minutes.
   if [ -f ../after-release.sh ]; then bash ../after-release.sh || say "after-release.sh failed"; fi
 }
-main "$@"; exit
+main "$@"; tools/check-branches.sh; exit

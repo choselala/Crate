@@ -1,6 +1,6 @@
 #!/bin/bash
 # Copies the shared code Crate uses out of the private AdonisKit package into Vendor/AdonisKit.
-# Crate is public and built by GitHub Actions, which can't fetch a private package, so it carries a copy.
+# Crate is public and the package is private, so it carries a copy.
 # Never edit the copy: change the package, then run this again.
 #
 #   tools/sync-adoniskit.sh <tag or commit>          copy from that version
