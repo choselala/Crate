@@ -143,6 +143,7 @@ Personal macOS Swift app that searches archive.org better than its site (archive
 - Keep a short "Status / Next steps" section at the bottom of this file up to date at the end of each session, so the next session (or the Claude chat) can pick up where you left off.
 
 ## Status / Next steps
+- **2026-12-23: shared code is v0.3.2.** `AppLog.start` looked the Mac's name up on the network at launch and could hold the window back 30 s or more (seen in Plaza); it now asks the kernel. Builds clean; not opened.
 - **2026-12-23: arrow keys turn pages in borrowed books.** `ArrowKeyWebView` (UI/AccountViews.swift) gives the page the keyboard focus when
   left or right is pressed in its window; archive.org's reader does the turning. Tested with a free book, not yet in a real loan.
   Testing web views: the window must be visible, macOS pauses hidden pages and nothing turns.

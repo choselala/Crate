@@ -72,7 +72,15 @@ public enum AppLog {
         let s = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         log("launch", ["version": "\(s) (\(v))",
                        "macos": ProcessInfo.processInfo.operatingSystemVersionString,
-                       "host": ProcessInfo.processInfo.hostName])
+                       "host": hostName])
+    }
+
+    /// This Mac's own name, straight from the kernel. Not `ProcessInfo.hostName`: that asks the
+    /// network, and on a slow lookup it held the main thread at launch for 30 seconds or more.
+    private static var hostName: String {
+        var b = [CChar](repeating: 0, count: 256)
+        guard gethostname(&b, b.count - 1) == 0 else { return "" }
+        return String(cString: b)
     }
 
     public static func log(_ event: String, _ fields: [String: Any] = [:]) {
