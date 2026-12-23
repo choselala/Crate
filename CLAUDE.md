@@ -62,8 +62,8 @@ Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (sign
 
 ## Releases and updates (live since 2026-11-29)
 - Repo: github.com/choselala/crate (public; no secrets in it). **The M1 publishes releases (since 2026-12-23):** LaunchAgent
-  `local.crate.releaser` looks at `main` every 5 minutes and, when code (not *.md/.maintenance) changed since the last release tag,
-  runs `tools/release.sh` in its own clone → release `v0.4.<commit count>` with `Crate.zip`, then signals all Macs to check.
+  `local.crate.releaser` looks at `main` every 5 minutes and, when code (not *.md, .maintenance, tools or .github) changed since the last release tag,
+  runs `tools/release.sh` in its own clone → release `v0.4.<commit count>` with `Crate.zip`, then runs `after-release.sh` beside the clone (a copy of ping-all-macs.sh: launchd jobs may not read iCloud Drive).
   Release now: `ssh m1 'launchctl kickstart gui/$(id -u)/local.crate.releaser'`. Log: `~/Library/Logs/crate-releaser.log` on the M1;
   a build that fails 3 times stops until the next commit and shows a red mark on the commit. Set up or remove: `tools/install-releaser.sh [remove]`.
   Releases stay ad-hoc signed: the Apple Development certificate contains the owner's email address and releases are public.

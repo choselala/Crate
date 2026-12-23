@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds and publishes a release when main has code the latest release doesn't (docs-only changes don't count).
+# Builds and publishes a release when main has code the latest release doesn't (docs, tools and workflow changes don't count).
 # Run every 5 minutes on the owner's always-on Mac by a LaunchAgent (tools/install-releaser.sh), in a clone of its
 # own that always equals GitHub's main. Only what is already on main is ever built: never pull requests.
 #   DRY_RUN=1 tools/release.sh   builds and checks, publishes nothing.
@@ -19,7 +19,7 @@ main() {
   SHA="$(git rev-parse HEAD)"
   local last build ver notes subjects n=0
   last="$(git tag -l 'v[0-9]*' --sort=-v:refname | head -1)"
-  local code=(-- . ':(exclude,glob)**/*.md' ':(exclude).maintenance')
+  local code=(-- . ':(exclude,glob)**/*.md' ':(exclude).maintenance' ':(exclude)tools' ':(exclude).github')
   if git diff --quiet "$last" HEAD "${code[@]}"; then return 0; fi
 
   [ -f "$TRIES" ] && read -r was count < "$TRIES" && [ "$was" = "$SHA" ] && n="$count"
@@ -48,7 +48,7 @@ main() {
   rm -f "$TRIES"
   status success "Released as $ver"
   say "released v$ver"
-  # Optional: tell the owner's other Macs to look for the update now instead of within 5 minutes.
-  bash "$HOME/Library/Mobile Documents/com~apple~CloudDocs/Claude/ping-all-macs.sh" >/dev/null 2>&1 || true
+  # Optional, outside the repo: tells the owner's other Macs to look for the update now instead of within 5 minutes.
+  if [ -f ../after-release.sh ]; then bash ../after-release.sh || say "after-release.sh failed"; fi
 }
 main "$@"; exit
