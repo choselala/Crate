@@ -7,12 +7,15 @@ Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (sign
 - **Build/run:** `./build.sh > build.log 2>&1; tail -3 build.log` (quits running Crate, `swift build -c release`,
   assembles + signs `build/Crate.app`, opens it). Errors: `grep error: build.log`. CI form:
   `CI=true CRATE_BUILD=<n> ./build.sh` (no open). `build.command` = double-click wrapper. No test target.
-- **Layout:** `Package.swift` (one executable target, Swift 5 language mode, links FoundationModels + NaturalLanguage);
+- **Layout:** `Package.swift` (the `Crate` executable plus the `AdonisKit` target, Swift 5 language mode, links FoundationModels + NaturalLanguage);
   `Support/Info.plist` (version base; build.sh stamps `<base>.<n>` or `<base>-dev`); `Sources/Crate/`:
-  - `Model/` — `Doc`, `MediaKind`, `SearchPlan` (Lucene builder), `FilterRules` (data table), `JSONValue`.
+  - `Model/` — `Doc`, `MediaKind`, `SearchPlan` (Lucene builder), `FilterRules` (data table).
   - `Services/` — `QueryPlanner`, `SearchEngine`, `Grouping` (Grouper + Ranker), `IAClient`, `Net` (all HTTP),
     `Filters`, `CrossRef`, `Sources` (TMDB/OMDb/Tavily…), `Keys`, `Account`, `Library`, `Downloader`,
     `IIIF`, `PlayerModel`, `ThemeMaker`, `StatusLog`, `Updater`, `UsageJournal`.
+  - `Vendor/AdonisKit/` — code shared with the owner's other apps (JSONValue, KeysFile, PoliteNet, SettingsKit, AppLog…).
+    **A copy, never edited here:** the package is private and CI can't fetch it. Change the package, then run
+    `tools/sync-adoniskit.sh <tag>`; `--check` shows drift. `SOURCE.txt` says which version it is. It's public once pushed.
   - `UI/` — `ContentView`, `ResultsView`, `DetailView`, `Theme`, `OpenHelpers` (`Experience`), `PlayerView`,
     `ReaderView`, `ViewerViews`, `AccountViews`, `UpdateViews`, `OtherViews`.
 - **Gotchas:** pushes of only `*.md`/`.maintenance/**` don't trigger CI; any other push to `main` ships a release to
@@ -88,7 +91,7 @@ Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (sign
 ## Added 2026-11-29 evening (v0.1.14+)
 - **Exact search:** `"quoted phrases"` and `-exclusions` are parsed before the model (QueryPlanner.extractExact);
   `SearchPlan.phrases` are required in every Lucene variant (also the widened pass), `excludes` become `NOT (…)`.
-- **Net (Services/Net.swift):** every request (archive, TMDB, OMDb, Tavily, Wikidata, MusicBrainz, Open Library,
+- **Net (Services/Net.swift; the client itself is AdonisKit's `PoliteNet`):** every request (archive, TMDB, OMDb, Tavily, Wikidata, MusicBrainz, Open Library,
   setlist.fm) goes through `Net.shared`: honest User-Agent, per-host rates (`Net.rates`), 429/503 back-off with
   Retry-After, host pause after repeated refusals, bot-check detection (HTML challenge where JSON expected → pause
   30 min, never retry), disk cache (`cacheFor:`) in ~/Library/Caches/Crate/net, in-flight de-dupe. Pushback is
@@ -135,6 +138,16 @@ Personal macOS Swift app that searches archive.org better than its site (archive
 - Keep a short "Status / Next steps" section at the bottom of this file up to date at the end of each session, so the next session (or the Claude chat) can pick up where you left off.
 
 ## Status / Next steps
+- **2026-12-23: shared code comes from AdonisKit (phase K3).** Crate's own `KeysFile`, `SettingsKit`, `JSONValue` and
+  `AppLog` are gone; `Net` is now only Crate's rates, name and journal hook around `PoliteNet`. Read archive.org fields with
+  `text` (Services/JSONText.swift), not `string`, which is nil for a list. Keys stay in keys.json (ad-hoc CI builds would make
+  the Keychain ask again). One change in behaviour: "Save to Keys File" now refuses when keys.env exists but can't be read,
+  where it used to replace the file with only Crate's keys. Not converted, on purpose: `UsageJournal`, the Settings window,
+  `Updater`, the TMDB/OMDb/Tavily calls.
+  Checked: 51,555 live archive.org values read the same by the old and new JSON code; a clean clone builds as CI does; search,
+  Accounts (Save, Import, fill at launch) and Advanced seen on screen in a test copy with separate data. Not checked: archive.org
+  sign-in and lending, the reader and player windows, the runner itself.
+  Seen in passing: Tavily answers 432 (that key's plan limit), so web results are missing for now.
 - **2026-12-14: app icon** (columned archive building, dark brown on beige; an original drawing). `Support/AppIcon.icon` (Icon Composer master) and `Support/AppIcon.icns` are copies of the masters kept with the other app icons; change the icon there, then copy both again. `build.sh` compiles the `.icon` with `actool` into `Assets.car` (glass look, dark/tinted/clear modes; needs Xcode 26+ and full paths) and adds `CFBundleIconName` and `CFBundleIconFile` to the built Info.plist; if actool fails (older Xcode on the CI runner, say) the `.icns` alone is used. Checked locally: `build/Crate.app` builds, is signed and shows the new icon through macOS's icon service. Not checked: the Dock, and whether the CI runner's Xcode compiled the `.icon` or fell back to the `.icns`.
 - **Status (2026-11-30):** code @ 47ecb49 (later commits are CLAUDE.md only), latest release v0.1.31. Local build
   EXIT 0, no errors or warnings; app opens normally to Discover (Watching shelf, On this day, starters). On a Mac whose
@@ -161,7 +174,7 @@ Personal macOS Swift app that searches archive.org better than its site (archive
 - **2026-11-30 signing:** builds are signed with the Apple Development identity (Team ID WM293Z6C4D) via `SIGN_ID` in the build script, so Keychain "Always Allow" and Little Snitch rules survive rebuilds. The proof test (the `stable-app-signing` skill) passed: no prompts after real rebuilds. Added File ▸ Show Downloads Folder (⌥⌘L). The commits are local-only until the user OKs a push (a push ships a release); CI releases stay ad-hoc signed.
 
 <!-- repo-workflow -->
-- **2026-12-02 shared keys file (v0.2):** `Services/KeysFile.swift` reads/writes iCloud Drive/Claude/keys.env
+- **2026-12-02 shared keys file (v0.2):** AdonisKit's `KeysFile`, through `Keys` (Services/Keys.swift), reads/writes iCloud Drive/Claude/keys.env
   (spec: keys-format.md beside it; names TMDB_API_KEY, OMDB_API_KEY, TAVILY_API_KEY, SETLISTFM_API_KEY → `Keys.Name`).
   Launch (and Settings opening) fills only keys Crate lacks, before the one-time keychain import; Settings → "Shared keys
   file" has Import (overwrite), Save (writes Crate's keys, keeps other lines) and Show in Finder. `CRATE_KEYS_FILE=<path>`
@@ -188,9 +201,8 @@ Personal macOS Swift app that searches archive.org better than its site (archive
   Advanced (usage journal, Debug) · Updates (`CrateUpdatesSection`: version, Check Now / Update Now). 620×560, last tab
   remembered (`settingsTab`). Nothing removed. Version base bumped to 0.3 (releases v0.3.<run#>).
 
-- **2026-12-03 Settings status at a glance (v0.4):** `UI/SettingsKit.swift` is the skill's shared file, copied unchanged
-  (Health, StatusDot, ServiceIcon/ServiceRow, KeyLightsRow, HealthLegend, accountsTabSymbol); re-copy it from the skill,
-  never edit it here. Accounts starts with Keys at a Glance (TMDB, OMDb, Tavily; setlist.fm optional); archive.org and each
+- **2026-12-03 Settings status at a glance (v0.4):** `SettingsKit` (now in `Vendor/AdonisKit`) is the shared file
+  (Health, StatusDot, ServiceIcon/ServiceRow, KeyLightsRow, HealthLegend, accountsTabSymbol); never edit it here. Accounts starts with Keys at a Glance (TMDB, OMDb, Tavily; setlist.fm optional); archive.org and each
   key are ServiceRows with logo + dot; `CrateKeyEntry` hides saved keys behind "Change Key…" (with Cancel and Remove Key,
   which replaces the old "empty the field to clear" path). Footers are one line, longer text is in `.help`.
 

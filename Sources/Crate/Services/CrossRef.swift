@@ -1,3 +1,4 @@
+import AdonisKit
 import Foundation
 
 /// A second source of truth for one item, shown in the detail panel.
@@ -51,7 +52,7 @@ enum CrossRef {
     // MARK: Books — Open Library edition vs this scan
 
     private static func openLibrary(_ meta: IAClient.ItemMetadata) async -> CrossCheck? {
-        let olid = meta.fields["openlibrary_edition"]?.string
+        let olid = meta.fields["openlibrary_edition"]?.text
         let isbn = meta.fields["isbn"]?.strings.first?.filter { $0.isNumber || $0 == "X" }
         let url: URL?
         if let olid, olid.hasPrefix("OL") { url = URL(string: "https://openlibrary.org/books/\(olid).json") }
@@ -60,8 +61,8 @@ enum CrossRef {
         guard let url, let json = try? await Net.shared.json(URLRequest(url: url), cacheFor: 30 * .day) else { return nil }
         let pages = json["number_of_pages"]?.int
         let publisher = json["publishers"]?.strings.first
-        let date = json["publish_date"]?.string
-        let key = json["key"]?.string
+        let date = json["publish_date"]?.text
+        let key = json["key"]?.text
         var parts = [pages.map { "\($0) pages" }, publisher, date].compactMap { $0 }
         var ok: Bool? = nil
         if let pages, pages > 0, let images = meta.fields["imagecount"]?.int, images > 0 {
@@ -89,7 +90,7 @@ enum CrossRef {
         guard let json = try? await Net.shared.json(req, cacheFor: 30 * .day),
               let rel = json["releases"]?.array?.first(where: { ($0["score"]?.int ?? 0) >= 90 }) else { return nil }
         let tracks = rel["track-count"]?.int
-        let year = rel["date"]?.string.map { String($0.prefix(4)) }
+        let year = rel["date"]?.text.map { String($0.prefix(4)) }
         let here = audioTracks(meta)
         var parts = [tracks.map { "\($0) tracks" }, year].compactMap { $0 }
         var ok: Bool? = nil
@@ -98,7 +99,7 @@ enum CrossRef {
             parts.append(ok == true ? "matches the \(here) tracks here" : "\(here) tracks here")
         }
         return CrossCheck(source: "MusicBrainz", text: parts.joined(separator: " · "), ok: ok,
-                          url: rel["id"]?.string.flatMap { URL(string: "https://musicbrainz.org/release/\($0)") })
+                          url: rel["id"]?.text.flatMap { URL(string: "https://musicbrainz.org/release/\($0)") })
     }
 
     // MARK: Live shows — setlist.fm for that date
@@ -114,8 +115,8 @@ enum CrossRef {
         req.setValue(key, forHTTPHeaderField: "x-api-key")
         guard let json = try? await Net.shared.json(req, cacheFor: 30 * .day),
               let s = json["setlist"]?.array?.first else { return nil }
-        let venue = [s["venue"]?["name"]?.string, s["venue"]?["city"]?["name"]?.string].compactMap { $0 }.joined(separator: ", ")
-        let songs = (s["sets"]?["set"]?.array ?? []).flatMap { $0["song"]?.array ?? [] }.compactMap { $0["name"]?.string }
+        let venue = [s["venue"]?["name"]?.text, s["venue"]?["city"]?["name"]?.text].compactMap { $0 }.joined(separator: ", ")
+        let songs = (s["sets"]?["set"]?.array ?? []).flatMap { $0["song"]?.array ?? [] }.compactMap { $0["name"]?.text }
         let here = audioTracks(meta)
         var text = [venue.isEmpty ? nil : venue, songs.isEmpty ? nil : "\(songs.count) songs"].compactMap { $0 }
         var ok: Bool? = nil
@@ -124,7 +125,7 @@ enum CrossRef {
             text.append(ok == true ? "\(here) tracks here — complete" : "only \(here) tracks here")
         }
         return CrossCheck(source: "setlist.fm", text: text.joined(separator: " · "), ok: ok,
-                          url: s["url"]?.string.flatMap(URL.init(string:)))
+                          url: s["url"]?.text.flatMap(URL.init(string:)))
     }
 
     // MARK: Anything — Wikidata items that cite this archive.org identifier (P724)
@@ -142,13 +143,13 @@ enum CrossRef {
         req.setValue("application/sparql-results+json", forHTTPHeaderField: "Accept")
         guard let json = try? await Net.shared.json(req, cacheFor: 14 * .day),
               let b = json["results"]?["bindings"]?.array?.first else { return nil }
-        let label = b["itemLabel"]?["value"]?.string
-        let type = b["typeLabel"]?["value"]?.string
-        let platform = b["platformLabel"]?["value"]?.string
-        let year = b["date"]?["value"]?.string.map { String($0.prefix(4)) }
+        let label = b["itemLabel"]?["value"]?.text
+        let type = b["typeLabel"]?["value"]?.text
+        let platform = b["platformLabel"]?["value"]?.text
+        let year = b["date"]?["value"]?.text.map { String($0.prefix(4)) }
         let text = [label, type, platform, year].compactMap { $0 }.joined(separator: " · ")
         guard !text.isEmpty else { return nil }
-        return CrossCheck(source: "Wikidata", text: text, ok: true, url: b["item"]?["value"]?.string.flatMap(URL.init(string:)))
+        return CrossCheck(source: "Wikidata", text: text, ok: true, url: b["item"]?["value"]?.text.flatMap(URL.init(string:)))
     }
 
     /// Distinct audio tracks in an item (originals if present, else the MP3 set).

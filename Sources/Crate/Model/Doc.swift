@@ -1,3 +1,4 @@
+import AdonisKit
 import Foundation
 
 /// One archive.org item as returned by search.
@@ -32,15 +33,15 @@ struct Doc: Identifiable, Hashable, Sendable {
     ]
 
     init?(_ d: [String: JSONValue]) {
-        guard let id = d["identifier"]?.string,
-              let mt = d["mediatype"]?.string else { return nil }
+        guard let id = d["identifier"]?.text,
+              let mt = d["mediatype"]?.text else { return nil }
         let collections = d["collection"]?.strings ?? []
         guard let kind = MediaKind.classify(mediatype: mt, collections: collections) else { return nil }
         self.id = id
-        self.title = d["title"]?.string ?? id
+        self.title = d["title"]?.text ?? id
         self.creator = (d["creator"]?.strings ?? []).joined(separator: ", ")
-        self.date = d["date"]?.string ?? ""
-        self.year = d["year"]?.int ?? Int(String((d["date"]?.string ?? "").prefix(4)))
+        self.date = d["date"]?.text ?? ""
+        self.year = d["year"]?.int ?? Int(String((d["date"]?.text ?? "").prefix(4)))
         self.mediatype = mt
         self.collections = collections
         self.downloads = d["downloads"]?.int ?? 0
@@ -49,10 +50,10 @@ struct Doc: Identifiable, Hashable, Sendable {
         self.languages = d["language"]?.strings ?? []
         self.formats = d["format"]?.strings ?? []
         self.itemSize = Int64(d["item_size"]?.int ?? 0)
-        self.venue = d["venue"]?.string ?? ""
-        self.coverage = d["coverage"]?.string ?? ""
+        self.venue = d["venue"]?.text ?? ""
+        self.coverage = d["coverage"]?.text ?? ""
         self.source = (d["source"]?.strings ?? []).joined(separator: " ")
-        self.runtime = d["runtime"]?.string ?? ""
+        self.runtime = d["runtime"]?.text ?? ""
         self.kind = kind
     }
 

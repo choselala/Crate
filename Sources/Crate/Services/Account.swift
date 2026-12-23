@@ -1,3 +1,4 @@
+import AdonisKit
 import Foundation
 import Observation
 import WebKit
@@ -102,7 +103,7 @@ final class Account {
     func borrow(_ id: String, title: String, long: Bool) async throws {
         let json = try await lending(["action": long ? "borrow_book" : "browse_book", "identifier": id], post: true)
         DebugLog.shared.record("loan-borrow", json)
-        if let err = json["error"]?.string ?? (json["success"]?.truthy == false ? json["message"]?.string ?? "archive.org refused the loan" : nil) {
+        if let err = json["error"]?.text ?? (json["success"]?.truthy == false ? json["message"]?.text ?? "archive.org refused the loan" : nil) {
             throw Net.NetError.http(0, err)
         }
         remember(Loan(id: id, title: title, long: long, started: Date()))
@@ -112,7 +113,7 @@ final class Account {
     func giveBack(_ id: String) async throws {
         let json = try await lending(["action": "return_loan", "identifier": id], post: true)
         DebugLog.shared.record("loan-return", json)
-        if let err = json["error"]?.string { throw Net.NetError.http(0, err) }
+        if let err = json["error"]?.text { throw Net.NetError.http(0, err) }
         forget(id)
         UsageJournal.shared.log("return", ["id": id])
     }

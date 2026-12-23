@@ -1,3 +1,4 @@
+import AdonisKit
 import Foundation
 
 /// Thin client for archive.org's public, key-free read APIs.
@@ -31,7 +32,7 @@ struct IAClient: Sendable {
         ]
         c.queryItems = items
         let json = try await getJSON(c.url!)
-        if let err = json["error"]?.string { throw IAError.api(err) }
+        if let err = json["error"]?.text { throw IAError.api(err) }
         let resp = json["response"]
         let docs = (resp?["docs"]?.array ?? []).compactMap { $0.object.flatMap(Doc.init) }
         return SearchPage(total: resp?["numFound"]?.int ?? docs.count, docs: docs)
@@ -59,9 +60,9 @@ struct IAClient: Sendable {
         let hits = json["hits"]?["hits"]?.array ?? []
         return hits.compactMap { hit in
             // The hit shape isn't documented; look for the identifier wherever it lives.
-            let id = hit["fields"]?["identifier"]?.string
-                ?? hit["_source"]?["identifier"]?.string
-                ?? hit["_id"]?.string.map { String($0.split(separator: "/").first ?? Substring($0)) }
+            let id = hit["fields"]?["identifier"]?.text
+                ?? hit["_source"]?["identifier"]?.text
+                ?? hit["_id"]?.text.map { String($0.split(separator: "/").first ?? Substring($0)) }
             guard let id else { return nil }
             var snippets: [String] = []
             if let hl = hit["highlight"]?.object {
@@ -111,16 +112,16 @@ struct IAClient: Sendable {
         let url = URL(string: "https://archive.org/metadata/\(identifier)")!
         let json = try await getJSON(url)
         let files: [IAFile] = (json["files"]?.array ?? []).compactMap { f in
-            guard let name = f["name"]?.string else { return nil }
+            guard let name = f["name"]?.text else { return nil }
             return IAFile(
                 name: name,
-                format: f["format"]?.string ?? "",
+                format: f["format"]?.text ?? "",
                 size: Int64(f["size"]?.int ?? 0),
-                source: f["source"]?.string ?? "",
-                length: f["length"]?.string ?? "",
-                isPrivate: f["private"]?.string == "true",
-                title: f["title"]?.string ?? "",
-                track: f["track"]?.string ?? ""
+                source: f["source"]?.text ?? "",
+                length: f["length"]?.text ?? "",
+                isPrivate: f["private"]?.text == "true",
+                title: f["title"]?.text ?? "",
+                track: f["track"]?.text ?? ""
             )
         }
         return ItemMetadata(identifier: identifier, files: files, fields: json["metadata"]?.object ?? [:])

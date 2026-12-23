@@ -5,23 +5,26 @@ import Foundation
 ///     iCloud Drive/Claude/Logs/<App>/<yyyy-MM-dd>.jsonl
 ///
 /// WHY HERE: Application Support is invisible to Claude, so every debugging round trip used to
-/// mean Adam screenshotting the app or pasting terminal output. iCloud syncs to every Mac and
-/// Claude can read it, so a run on the M4 is readable without anyone copying anything.
+/// mean a screenshot or pasted terminal output. iCloud syncs to every Mac and Claude can read
+/// it, so a run on one Mac is readable from another without anyone copying anything.
 ///
-/// VERBOSE BY DESIGN. `start()` also redirects stdout and stderr into the same file, so every
-/// print, NSLog, Swift runtime warning and crash message is captured without needing a logging
-/// call added at each site. Set SORTER_LOG=0 (or <APP>_LOG=0) in the environment to disable.
+/// Nothing happens until the app calls `start()`. VERBOSE BY DESIGN: by default `start()` also
+/// redirects stdout and stderr into the same file, so every print, NSLog, Swift runtime warning
+/// and crash message is captured without a logging call at each site (`captureOutput: false`
+/// keeps them on the terminal). Set <APP>_LOG=0 in the environment (e.g. CRATE_LOG=0) to turn
+/// the log off.
+///
+/// Separate from `Journal`, the private usage log.
 public enum AppLog {
 
     public static let app: String =
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String)
         ?? ProcessInfo.processInfo.processName
 
-    public static var dir: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/Claude/Logs", isDirectory: true)
-            .appendingPathComponent(app, isDirectory: true)
-    }
+    /// The folder holding every app's logs. Only tests change it.
+    nonisolated(unsafe) public static var root: URL = AppPaths.iCloudClaude.appendingPathComponent("Logs", isDirectory: true)
+
+    public static var dir: URL { root.appendingPathComponent(app, isDirectory: true) }
 
     public static var fileURL: URL {
         let f = DateFormatter()
@@ -31,7 +34,7 @@ public enum AppLog {
     }
 
     private static let queue = DispatchQueue(label: "adonis.applog")
-    private static var started = false
+    nonisolated(unsafe) private static var started = false
 
     private static var enabled: Bool {
         let key = app.uppercased().replacingOccurrences(of: " ", with: "_") + "_LOG"
@@ -40,25 +43,31 @@ public enum AppLog {
     }
 
     /// Call once, as early as possible. Safe to call more than once.
-    public static func start() {
+    public static func start(captureOutput: Bool = true) {
+        var first = false
         queue.sync {
             guard !started, enabled else { return }
             started = true
+            first = true
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
-            // Everything the process prints lands in the same file as the structured lines.
-            let path = fileURL.path
-            setvbuf(stdout, nil, _IOLBF, 0)
-            setvbuf(stderr, nil, _IOLBF, 0)
-            freopen(path, "a", stdout)
-            freopen(path, "a", stderr)
+            if captureOutput {
+                // Everything the process prints lands in the same file as the structured lines.
+                let path = fileURL.path
+                setvbuf(stdout, nil, _IOLBF, 0)
+                setvbuf(stderr, nil, _IOLBF, 0)
+                freopen(path, "a", stdout)
+                freopen(path, "a", stderr)
+            }
 
             NSSetUncaughtExceptionHandler { ex in
+                // Synchronous: the process ends as soon as this returns.
                 AppLog.write(["e": "crash", "name": ex.name.rawValue,
                               "reason": ex.reason ?? "",
-                              "stack": ex.callStackSymbols.prefix(25).joined(separator: " | ")])
+                              "stack": ex.callStackSymbols.prefix(25).joined(separator: " | ")], wait: true)
             }
         }
+        guard first else { return }
         let v = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
         let s = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         log("launch", ["version": "\(s) (\(v))",
@@ -81,7 +90,10 @@ public enum AppLog {
         write(o)
     }
 
-    private static func write(_ fields: [String: Any]) {
+    /// Waits until everything logged so far is on disk.
+    public static func flush() { queue.sync {} }
+
+    private static func write(_ fields: [String: Any], wait: Bool = false) {
         guard enabled else { return }
         var o = fields
         o["t"] = ISO8601DateFormatter().string(from: Date())
@@ -93,7 +105,7 @@ public enum AppLog {
         }
         guard let data = try? JSONSerialization.data(withJSONObject: safe, options: [.sortedKeys])
         else { return }
-        queue.async {
+        let append = {
             let fm = FileManager.default
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             let url = fileURL
@@ -103,5 +115,8 @@ public enum AppLog {
             h.write(data + Data("\n".utf8))
             try? h.close()
         }
+        // A crash line is written right here, not through the queue: the crash may have come from
+        // inside a queued write (FileHandle raises on a full disk), and waiting on it would hang.
+        if wait { append() } else { queue.async(execute: append) }
     }
 }

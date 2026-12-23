@@ -1,18 +1,18 @@
 import SwiftUI
 import AppKit
 
-// MARK: - SettingsKit: the shared look of Settings in all of Adam's apps (the `mac-settings-layout` skill)
+// MARK: - SettingsKit: the shared look of Settings in every app
 //
-// Copy this file as is into every app; it depends on nothing app-specific.
+// It depends on nothing app-specific.
 //   • StatusDot: ● green = working · ● amber = needs a look · ● red = not working / missing · ○ grey = off or optional
 //   • ServiceIcon: the service's own logo (its site icon, fetched once, cached), an SF Symbol until it loads
 //   • ServiceRow: logo · name · short status · dot. The whole story of an account or source on one line.
 //   • KeyLightsRow: one light per key the app uses, against the shared keys.env (iCloud Drive → Claude)
 
-enum Health: Int, Comparable {
+public enum Health: Int, Comparable {
     case off = 0, ok = 1, warn = 2, bad = 3
-    static func < (a: Health, b: Health) -> Bool { a.rawValue < b.rawValue }
-    var color: Color {
+    public static func < (a: Health, b: Health) -> Bool { a.rawValue < b.rawValue }
+    public var color: Color {
         switch self {
         case .ok: return .green
         case .warn: return .orange
@@ -22,10 +22,14 @@ enum Health: Int, Comparable {
     }
 }
 
-struct StatusDot: View {
-    let health: Health
-    var size: CGFloat = 9
-    var body: some View {
+public struct StatusDot: View {
+    public let health: Health
+    public var size: CGFloat = 9
+    public init(health: Health, size: CGFloat = 9) {
+        self.health = health
+        self.size = size
+    }
+    public var body: some View {
         Circle()
             .fill(health == .off ? Color.clear : health.color)
             .overlay(Circle().strokeBorder(health.color.opacity(health == .off ? 0.6 : 0), lineWidth: 1.2))
@@ -37,19 +41,19 @@ struct StatusDot: View {
 
 /// Site icons, fetched once from DuckDuckGo's icon service (only the service's domain is sent) and cached on disk.
 @MainActor
-enum IconCache {
+public enum IconCache {
     private static var mem: [String: NSImage] = [:]
     private static var dir: URL {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent((Bundle.main.bundleIdentifier ?? "app") + "/service-icons")
     }
-    static func cached(_ domain: String) -> NSImage? {
+    public static func cached(_ domain: String) -> NSImage? {
         if let i = mem[domain] { return i }
         let i = NSImage(contentsOf: dir.appendingPathComponent(domain + ".png"))
         if let i { mem[domain] = i }
         return i
     }
-    static func load(_ domain: String) async -> NSImage? {
+    public static func load(_ domain: String) async -> NSImage? {
         if let i = cached(domain) { return i }
         guard let u = URL(string: "https://icons.duckduckgo.com/ip3/\(domain).ico"),
               let (d, r) = try? await URLSession.shared.data(from: u),
@@ -63,13 +67,20 @@ enum IconCache {
     }
 }
 
-struct ServiceIcon: View {
-    let domain: String?
-    var symbol = "globe"
-    var size: CGFloat = 18
-    @State private var img: NSImage?
+public struct ServiceIcon: View {
+    public let domain: String?
+    public var symbol = "globe"
+    public var size: CGFloat = 18
+    // An ObservableObject instead of @State: @State is a macro in some SDKs, and a Mac with Command Line Tools only can't expand it.
+    @StateObject private var box = IconBox()
+    public init(domain: String?, symbol: String = "globe", size: CGFloat = 18) {
+        self.domain = domain
+        self.symbol = symbol
+        self.size = size
+    }
+    private var img: NSImage? { box.img }
 
-    var body: some View {
+    public var body: some View {
         Group {
             if let img {
                 Image(nsImage: img).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
@@ -81,19 +92,28 @@ struct ServiceIcon: View {
         .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
         .task(id: domain) {
             guard let domain else { return }
-            if let c = IconCache.cached(domain) { img = c } else { img = await IconCache.load(domain) }
+            if let c = IconCache.cached(domain) { box.img = c } else { box.img = await IconCache.load(domain) }
         }
     }
 }
 
+public final class IconBox: ObservableObject { @Published var img: NSImage? }
+
 /// logo · name ………… short status ●
-struct ServiceRow: View {
-    let name: String
-    var domain: String? = nil
-    var symbol = "globe"
-    let health: Health
-    var status: String = ""
-    var body: some View {
+public struct ServiceRow: View {
+    public let name: String
+    public var domain: String? = nil
+    public var symbol = "globe"
+    public let health: Health
+    public var status: String = ""
+    public init(name: String, domain: String? = nil, symbol: String = "globe", health: Health, status: String = "") {
+        self.name = name
+        self.domain = domain
+        self.symbol = symbol
+        self.health = health
+        self.status = status
+    }
+    public var body: some View {
         HStack(spacing: 8) {
             ServiceIcon(domain: domain, symbol: symbol)
             Text(name).fontWeight(.medium)
@@ -105,20 +125,28 @@ struct ServiceRow: View {
 }
 
 /// A key the app uses, compared with the shared keys.env.
-struct KeyLight: Identifiable {
-    let id: String          // name in keys.env, e.g. TMDB_API_KEY
-    let label: String       // short, e.g. TMDB
-    let inApp: Bool
-    let inFile: Bool
-    var optional = false
-    var purpose = ""        // what the app uses it for (tooltip)
+public struct KeyLight: Identifiable {
+    public let id: String          // name in keys.env, e.g. TMDB_API_KEY
+    public let label: String       // short, e.g. TMDB
+    public let inApp: Bool
+    public let inFile: Bool
+    public var optional = false
+    public var purpose = ""        // what the app uses it for (tooltip)
+    public init(id: String, label: String, inApp: Bool, inFile: Bool, optional: Bool = false, purpose: String = "") {
+        self.id = id
+        self.label = label
+        self.inApp = inApp
+        self.inFile = inFile
+        self.optional = optional
+        self.purpose = purpose
+    }
 
-    var health: Health {
+    public var health: Health {
         if inApp && inFile { return .ok }
         if inApp || inFile { return .warn }
         return optional ? .off : .bad
     }
-    var help: String {
+    public var help: String {
         let what = purpose.isEmpty ? "" : " (\(purpose))"
         if inApp && inFile { return "\(label)\(what): saved here and in keys.env" }
         if inApp { return "\(label)\(what): saved here, but not in keys.env. Save to Keys File shares it with your other Macs and apps." }
@@ -128,15 +156,20 @@ struct KeyLight: Identifiable {
 }
 
 extension Array where Element == KeyLight {
-    var worst: Health { map(\.health).max() ?? .off }
+    public var worst: Health { map(\.health).max() ?? .off }
 }
 
 /// ● TMDB  ● OMDb  ● Plex  ○ setlist.fm   [Save 1 to Keys File] [Import 1]
-struct KeyLightsRow: View {
-    let lights: [KeyLight]
-    let save: () -> Void
-    let importKeys: () -> Void
-    var body: some View {
+public struct KeyLightsRow: View {
+    public let lights: [KeyLight]
+    public let save: () -> Void
+    public let importKeys: () -> Void
+    public init(lights: [KeyLight], save: @escaping () -> Void, importKeys: @escaping () -> Void) {
+        self.lights = lights
+        self.save = save
+        self.importKeys = importKeys
+    }
+    public var body: some View {
         let toSave = lights.filter { $0.inApp && !$0.inFile }.count
         let toImport = lights.filter { !$0.inApp && $0.inFile }.count
         HStack(spacing: 12) {
@@ -151,14 +184,16 @@ struct KeyLightsRow: View {
 }
 
 /// The Accounts tab's icon gets a warning badge while any key or account needs a look.
-func accountsTabSymbol(_ health: Health) -> String {
+public func accountsTabSymbol(_ health: Health) -> String {
     health >= .warn ? "person.crop.circle.badge.exclamationmark" : "person.crop.circle"
 }
 
 /// The key to the dots, as a section footer: ● Working  ● Needs a look  ● Missing  ○ Off
-struct HealthLegend: View {
-    var items: [(Health, String)] = [(.ok, "Working"), (.warn, "Needs a look"), (.bad, "Missing or failing"), (.off, "Off / not yet")]
-    var body: some View {
+public struct HealthLegend: View {
+    public var items: [(Health, String)] = [(.ok, "Working"), (.warn, "Needs a look"), (.bad, "Missing or failing"), (.off, "Off / not yet")]
+    public init() {}
+    public init(items: [(Health, String)]) { self.items = items }
+    public var body: some View {
         HStack(spacing: 12) {
             ForEach(items.indices, id: \.self) { i in
                 HStack(spacing: 4) { StatusDot(health: items[i].0, size: 7); Text(items[i].1) }

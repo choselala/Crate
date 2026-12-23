@@ -1,3 +1,4 @@
+import AdonisKit
 import SwiftUI
 import AppKit
 
@@ -479,7 +480,7 @@ struct SettingsView: View {
     @AppStorage("useWebSearch") private var web = true
     @State private var drafts: [Keys.Name: String] = [:]      // pasted, not yet saved
     @State private var keyStatus: [Keys.Name: String] = [:]
-    @State private var fileKeys = KeysFile.read()
+    @State private var fileKeys = Keys.sharedFile.read()
     @State private var debugText = ""
     @State private var keysFileStatus = ""
     private var account: Account { Account.shared }
@@ -489,7 +490,7 @@ struct SettingsView: View {
         for (n, v) in drafts where !v.trimmingCharacters(in: .whitespaces).isEmpty { Keys.shared.set(n, v) }
         drafts = [:]
     }
-    private func reloadFields() { drafts = [:]; fileKeys = KeysFile.read() }
+    private func reloadFields() { drafts = [:]; fileKeys = Keys.sharedFile.read() }
     private func has(_ n: Keys.Name) -> Bool { Keys.shared.get(n) != nil }
 
     private struct Source { let name: Keys.Name, label: String, file: String, domain: String, symbol: String, link: String, purpose: String, optional: Bool }
@@ -535,7 +536,7 @@ struct SettingsView: View {
         }
         .frame(width: 620, height: 560)
         .onAppear {
-            _ = KeysFile.importKeys(overwrite: false)
+            _ = Keys.shared.importSharedFile(overwrite: false)
             reloadFields()
         }
         .onDisappear { saveFields() }
@@ -631,7 +632,7 @@ struct SettingsView: View {
                     Button("Save to Keys File") { saveToKeysFile() }
                         .help("Writes Crate’s keys into keys.env and keeps its other lines.")
                     Spacer()
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([KeysFile.url]) }
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Keys.sharedFile.url]) }
                 }
                 if !keysFileStatus.isEmpty { foot(keysFileStatus) }
             } header: { Text("Shared Keys File") } footer: {
@@ -644,16 +645,16 @@ struct SettingsView: View {
 
     private func importKeysFile() {
         saveFields()
-        let n = KeysFile.importKeys(overwrite: true).count
+        let n = Keys.shared.importSharedFile(overwrite: true).count
         reloadFields()
         keysFileStatus = n == 0 ? "Nothing new in keys.env" : "Imported \(n) key\(n == 1 ? "" : "s")"
     }
 
     private func saveToKeysFile() {
         saveFields()
-        do { let n = try KeysFile.saveAppKeys(); keysFileStatus = "Saved \(n) key\(n == 1 ? "" : "s") to keys.env" }
+        do { let n = try Keys.shared.saveToSharedFile(); keysFileStatus = "Saved \(n) key\(n == 1 ? "" : "s") to keys.env" }
         catch { keysFileStatus = "Couldn’t save: \(error.localizedDescription)" }
-        fileKeys = KeysFile.read()
+        fileKeys = Keys.sharedFile.read()
     }
 
     @ViewBuilder

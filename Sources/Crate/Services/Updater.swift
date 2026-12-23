@@ -1,3 +1,4 @@
+import AdonisKit
 import Foundation
 import Observation
 import AppKit
@@ -140,13 +141,13 @@ final class Updater {
             if code == 404 { phase = .upToDate; lastChecked = Date(); return }   // no releases yet
             guard code == 200 else { throw URLError(.badServerResponse) }
             let json = try JSONDecoder().decode(JSONValue.self, from: data)
-            let tag = (json["tag_name"]?.string ?? "v0").trimmingCharacters(in: CharacterSet(charactersIn: "v"))
+            let tag = (json["tag_name"]?.text ?? "v0").trimmingCharacters(in: CharacterSet(charactersIn: "v"))
             let build = Int(tag.split(separator: ".").last ?? "0") ?? 0
-            let asset = (json["assets"]?.array ?? []).first { $0["name"]?.string == "Crate.zip" }
-            guard let urlString = asset?["browser_download_url"]?.string, let url = URL(string: urlString) else {
+            let asset = (json["assets"]?.array ?? []).first { $0["name"]?.text == "Crate.zip" }
+            guard let urlString = asset?["browser_download_url"]?.text, let url = URL(string: urlString) else {
                 phase = .upToDate; lastChecked = Date(); return
             }
-            latest = Release(version: tag, build: build, notes: json["body"]?.string ?? "",
+            latest = Release(version: tag, build: build, notes: json["body"]?.text ?? "",
                              zipURL: url, size: Int64(asset?["size"]?.int ?? 0))
             etag = http?.value(forHTTPHeaderField: "ETag")
             lastChecked = Date()

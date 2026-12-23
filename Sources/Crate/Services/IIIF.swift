@@ -1,3 +1,4 @@
+import AdonisKit
 import Foundation
 
 /// Pages of a book or magazine, from archive.org's IIIF manifest (with the BookReader page URLs as a fallback).
@@ -43,7 +44,7 @@ struct BookPages: Sendable {
         let meta = try await IAClient().metadata(identifier)
         let count = meta.fields["imagecount"]?.int ?? 0
         guard count > 0 else { throw IAClient.IAError.api("No readable pages (this may be a lending-only item).") }
-        let title = meta.fields["title"]?.string ?? identifier
+        let title = meta.fields["title"]?.text ?? identifier
         let pages = (0..<count).map {
             Page(id: $0, label: "\($0 + 1)", service: nil, full: nil, aspect: 1.3, identifier: identifier)
         }
@@ -59,9 +60,9 @@ struct BookPages: Sendable {
             let body = c["items"]?.array?.first?["items"]?.array?.first?["body"]
                 ?? c["images"]?.array?.first?["resource"]
             guard let body else { return nil }
-            let full = body["id"]?.string ?? body["@id"]?.string
+            let full = body["id"]?.text ?? body["@id"]?.text
             let svc = body["service"]?.array?.first ?? body["service"]
-            let service = (svc?["id"]?.string ?? svc?["@id"]?.string).map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
+            let service = (svc?["id"]?.text ?? svc?["@id"]?.text).map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
             return Page(id: i, label: label(c["label"]) ?? "\(i + 1)", service: service, full: full,
                         aspect: w > 0 ? h / w : 1.3, identifier: identifier)
         }
@@ -70,7 +71,7 @@ struct BookPages: Sendable {
     /// IIIF labels are a string, or a language map like {"none": ["n1"]}.
     private static func label(_ v: JSONValue?) -> String? {
         guard let v else { return nil }
-        if let s = v.string, v.object == nil { return s }
+        if let s = v.text, v.object == nil { return s }
         return v.object?.values.first?.strings.first
     }
 }

@@ -1,3 +1,4 @@
+import AdonisKit
 import Foundation
 
 /// TMDB: posters, backdrops, canonical titles and running times, to confirm and dress archive.org's film uploads.
@@ -30,10 +31,10 @@ struct TMDB: Sendable {
     }
 
     private func match(from first: JSONValue, fallbackTitle: String) -> Match {
-        Match(id: first["id"]?.int ?? 0, title: first["title"]?.string ?? fallbackTitle,
-              year: first["release_date"]?.string.flatMap { Int($0.prefix(4)) },
-              poster: img(first["poster_path"]?.string, "w500"),
-              backdrop: img(first["backdrop_path"]?.string, "w1280"))
+        Match(id: first["id"]?.int ?? 0, title: first["title"]?.text ?? fallbackTitle,
+              year: first["release_date"]?.text.flatMap { Int($0.prefix(4)) },
+              poster: img(first["poster_path"]?.text, "w500"),
+              backdrop: img(first["backdrop_path"]?.text, "w1280"))
     }
 
     func match(title: String, year: Int?) async -> Match? {
@@ -61,7 +62,7 @@ struct TMDB: Sendable {
     func details(_ id: Int) async -> (runtime: Double?, imdb: String?) {
         guard let json = try? await Net.shared.json(request("movie/\(id)"), cacheFor: 30 * .day) else { return (nil, nil) }
         let rt = json["runtime"]?.int.flatMap { $0 > 0 ? Double($0) : nil }
-        let imdb = json["imdb_id"]?.string.flatMap { $0.hasPrefix("tt") ? $0 : nil }
+        let imdb = json["imdb_id"]?.text.flatMap { $0.hasPrefix("tt") ? $0 : nil }
         return (rt, imdb)
     }
 }
@@ -78,8 +79,8 @@ struct OMDb: Sendable {
         var req = URLRequest(url: c.url!)
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         // Ratings drift slowly; a week keeps the daily quota untouched in normal use.
-        guard let json = try? await Net.shared.json(req, cacheFor: 7 * .day), json["Response"]?.string != "False" else { return nil }
-        func clean(_ v: JSONValue?) -> String? { v?.string.flatMap { $0 == "N/A" ? nil : $0 } }
+        guard let json = try? await Net.shared.json(req, cacheFor: 7 * .day), json["Response"]?.text != "False" else { return nil }
+        func clean(_ v: JSONValue?) -> String? { v?.text.flatMap { $0 == "N/A" ? nil : $0 } }
         return Info(rating: clean(json["imdbRating"]),
                     runtime: clean(json["Runtime"]).flatMap(Doc.minutes),
                     title: clean(json["Title"]),
@@ -107,7 +108,7 @@ enum Wikidata {
         guard let json = try? await Net.shared.json(req, cacheFor: 14 * .day) else { return [:] }
         var out: [String: String] = [:]
         for b in json["results"]?["bindings"]?.array ?? [] {
-            if let ia = b["ia"]?["value"]?.string, let tt = b["imdb"]?["value"]?.string, tt.hasPrefix("tt") { out[ia] = tt }
+            if let ia = b["ia"]?["value"]?.text, let tt = b["imdb"]?["value"]?.text, tt.hasPrefix("tt") { out[ia] = tt }
         }
         return out
     }
@@ -128,7 +129,7 @@ struct Tavily: Sendable {
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         // A day's cache: the same search twice shouldn't spend two credits.
         guard let json = try? await Net.shared.json(req, cacheFor: .day) else { return [] }
-        let urls = (json["results"]?.array ?? []).compactMap { $0["url"]?.string }
+        let urls = (json["results"]?.array ?? []).compactMap { $0["url"]?.text }
         var ids: [String] = []
         for u in urls {
             guard let r = u.range(of: "archive.org/details/") else { continue }

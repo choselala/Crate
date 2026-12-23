@@ -1,3 +1,4 @@
+import AdonisKit
 import Foundation
 import Security
 
@@ -41,6 +42,32 @@ final class Keys {
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         }
     }
+
+    // MARK: The shared keys file (iCloud Drive/Claude/keys.env)
+
+    /// `CRATE_KEYS_FILE` (environment) points at another file, for testing on a scratch copy.
+    nonisolated static let sharedFile = ProcessInfo.processInfo.environment["CRATE_KEYS_FILE"]
+        .map { KeysFile(url: URL(fileURLWithPath: $0)) } ?? KeysFile()
+
+    private static let sharedNames: [(file: String, key: Name)] = [
+        ("TMDB_API_KEY", .tmdb), ("OMDB_API_KEY", .omdb), ("TAVILY_API_KEY", .tavily), ("SETLISTFM_API_KEY", .setlistfm),
+    ]
+    private var slots: [KeysFile.Slot] {
+        Self.sharedNames.map { n in KeysFile.Slot(n.file, get: { self.get(n.key) ?? "" }, set: { self.set(n.key, $0) }) }
+    }
+
+    /// Fills keys Crate is missing (overwrite: false) or takes every value from the file (true). Returns the keys that changed.
+    @discardableResult
+    func importSharedFile(overwrite: Bool) -> [Name] {
+        let changed = Self.sharedFile.importKeys(slots, overwrite: overwrite)
+        if !changed.isEmpty {
+            UsageJournal.shared.log("keys_imported", ["count": "\(changed.count)", "overwrite": "\(overwrite)"])
+        }
+        return Self.sharedNames.filter { changed.contains($0.file) }.map(\.key)
+    }
+
+    /// Writes Crate's keys into the file. Returns how many were written.
+    func saveToSharedFile() throws -> Int { try Self.sharedFile.save(slots) }
 
     /// A hand-off file (~/Downloads/Crate/keys.local.json, never in the repo): fills missing keys, then is deleted.
     func importLocalFile() -> [Name] {
