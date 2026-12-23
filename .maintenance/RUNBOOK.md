@@ -3,7 +3,8 @@
 Goal: make Crate feel a little better each run — evolution, not revolution. Token-lean: read only what you need.
 
 ## Inputs
-- Usage journal on the owner's MacBook: `~/Downloads/Crate/usage/usage-YYYY-MM.jsonl` (one JSON per line:
+- Usage journal: `~/Library/Mobile Documents/com~apple~CloudDocs/Claude/Apps/Crate/usage/usage-YYYY-MM-<Mac>.jsonl`
+  (iCloud, so readable from any Mac; read every Mac's file. One JSON per line:
   `t` ISO time, `v` app version, `e` event: launch, search, zero_results, token_removed, filter, open_web,
   favorite, download, borrow, return, sign_in, net_pushback; search events carry q, planner, tokens, kinds,
   items, results, relaxed, secs, top; filter events carry row, pill, on, left; net_pushback carries host, code

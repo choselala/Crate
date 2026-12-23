@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import AppKit
 
-/// Downloads files from archive.org into ~/Downloads/Crate/<identifier>/ with live progress.
+/// Downloads files from archive.org into ~/Downloads/Crate Downloads/<identifier>/ with live progress.
 @MainActor @Observable
 final class Downloader: NSObject {
     struct Job: Identifiable, Hashable {

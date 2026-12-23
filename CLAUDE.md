@@ -69,10 +69,9 @@ Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (sign
   downloads with progress + live status, verifies codesign, swaps into /Applications/Crate.app via a
   detached script, relaunches and re-runs the last search (`resumeQuery`). Local builds are build 0 / "0.1-dev",
   so a release always counts as newer. Tested end to end: dev build → 0.1.1 → /Applications.
-- `UsageJournal.swift` writes ~/Downloads/Crate/usage/usage-YYYY-MM.jsonl (toggle in Settings).
+- `UsageJournal.swift` writes iCloud Drive/Claude/Apps/Crate/usage/usage-YYYY-MM-<Mac>.jsonl (toggle in Settings).
 - Scheduled tasks (bound to the MacBook): "Crate daily tune-up (first 3 weeks)" 04:13 Toronto, stops itself after
   2026-12-20; "Crate monthly tune-up" 04:13 on the 1st from 2026-12-21. Both follow `.maintenance/RUNBOOK.md`.
-- The ~/Downloads/Crate folder is the owner's local build copy; the repo is the source of truth.
 
 ## In-app experiences (2026-11-29, v0.1.4 → 0.1.11)
 - `Experience` (UI/OpenHelpers.swift) maps each kind to its window: Play/Listen → `PlayerView` (AVPlayerView, PiP,
@@ -112,7 +111,7 @@ Owner builds with full Xcode installed: `./build.sh` → `build/Crate.app` (sign
 - **Cross-checks** (detail panel, on open only): Open Library page count vs imagecount, MusicBrainz track count,
   setlist.fm (needs key), Wikidata P724 label/platform/date.
 - **Keys:** keys.json in Application Support (tmdb, tavily, omdb, setlistfm). Hand-off file
-  `~/Downloads/Crate/keys.local.json` (gitignored) is imported at launch and deleted. Keychain import is tried once per key name.
+  `keys.local.json` in iCloud Drive/Claude/Apps/Crate is imported at launch and deleted. Keychain import is tried once per key name.
 
 ## Next (agreed with owner)
 - Extra sources: TMDB (key in Retitle's Keychain), Wikidata P724, Open Library, setlist.fm, MusicBrainz, Tavily.
@@ -138,6 +137,11 @@ Personal macOS Swift app that searches archive.org better than its site (archive
 - Keep a short "Status / Next steps" section at the bottom of this file up to date at the end of each session, so the next session (or the Claude chat) can pick up where you left off.
 
 ## Status / Next steps
+- **2026-12-23: Crate's own files left ~/Downloads.** `CrateFiles.shared` (Services/CrateFiles.swift) = iCloud Drive/Claude/Apps/Crate.
+  The usage journal is one file per Mac per month there, written off the main
+  thread and append-only (it used to replace the whole file when it couldn't be opened). The first launch moves the old files over,
+  never replacing one. The key hand-off file is read from the same place. Real downloads stay in ~/Downloads/Crate Downloads.
+  After a Mac updates, remove what is left of ~/Downloads/Crate by hand (on the MacBook it is a symlink to the repo: remove only the link).
 - **2026-12-23: shared code comes from AdonisKit (phase K3).** Crate's own `KeysFile`, `SettingsKit`, `JSONValue` and
   `AppLog` are gone; `Net` is now only Crate's rates, name and journal hook around `PoliteNet`. Read archive.org fields with
   `text` (Services/JSONText.swift), not `string`, which is nil for a list. Keys stay in keys.json (ad-hoc CI builds would make
@@ -156,20 +160,7 @@ Personal macOS Swift app that searches archive.org better than its site (archive
   `~/Downloads/Crate Downloads`, history clearing, sign-in pop-up window, clearer network diagnostics.
   Daily tune-ups run until 2026-12-20 (`.maintenance/LOG.md`), then monthly.
 - **Next:**
-  1. **Get Crate's own files out of ~/Downloads (Adam, 2026-12-07: "downloads is for downloads").** App files belong in
-     iCloud Drive → `Claude/Apps/Crate/` (`~/Library/Mobile Documents/com~apple~CloudDocs/Claude/Apps/Crate/`, see
-     `Claude/Apps/README.md`). Change:
-     - `UsageJournal.swift`: write to `Claude/Apps/Crate/usage/`, one file per Mac per month
-       (`usage-YYYY-MM-<hostname>.jsonl`) so two Macs never write the same iCloud file. On launch, move any existing
-       `~/Downloads/Crate/usage/*.jsonl` there once (rename with this Mac's host name, don't overwrite).
-     - `Keys.importLocalFile()`: read the hand-off from `Claude/Apps/Crate/keys.local.json` instead of `~/Downloads/Crate/`.
-     - Update the Settings help text, the comments, this file (lines about ~/Downloads/Crate) and `.maintenance/RUNBOOK.md`
-       (usage journal path, now in iCloud and readable from any Mac).
-     - Keep downloads where they are: `~/Downloads/Crate Downloads/` is real downloads and stays.
-     - When the new build is running on this Mac and the usage files have moved, delete the `~/Downloads/Crate` symlink (it
-       points to ~/Developer/Crate; remove only the link, `rm ~/Downloads/Crate`, never the target) and say so. Do the same on the other Mac.
-     - Verify: build, launch, do a search, and check that a line lands in `Claude/Apps/Crate/usage/` and nothing new appears in ~/Downloads.
-  2. TV News Archive caption search (jump-to-moment); panel-by-panel comics; 78s jukebox label art;
+  1. TV News Archive caption search (jump-to-moment); panel-by-panel comics; 78s jukebox label art;
   keep `Net.rates` honest if `net_pushback` shows up. Wayback stays paused.
 - **2026-11-30 signing:** builds are signed with the Apple Development identity (Team ID WM293Z6C4D) via `SIGN_ID` in the build script, so Keychain "Always Allow" and Little Snitch rules survive rebuilds. The proof test (the `stable-app-signing` skill) passed: no prompts after real rebuilds. Added File ▸ Show Downloads Folder (⌥⌘L). The commits are local-only until the user OKs a push (a push ships a release); CI releases stay ad-hoc signed.
 

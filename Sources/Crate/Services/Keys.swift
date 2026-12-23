@@ -69,10 +69,9 @@ final class Keys {
     /// Writes Crate's keys into the file. Returns how many were written.
     func saveToSharedFile() throws -> Int { try Self.sharedFile.save(slots) }
 
-    /// A hand-off file (~/Downloads/Crate/keys.local.json, never in the repo): fills missing keys, then is deleted.
+    /// A hand-off file (iCloud Drive/Claude/Apps/Crate/keys.local.json, never in the repo): fills missing keys, then is deleted.
     func importLocalFile() -> [Name] {
-        let f = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Crate/keys.local.json")
+        let f = CrateFiles.shared.appendingPathComponent("keys.local.json")
         guard let d = try? Data(contentsOf: f), let dict = try? JSONDecoder().decode([String: String].self, from: d) else { return [] }
         var got: [Name] = []
         for (k, v) in dict {

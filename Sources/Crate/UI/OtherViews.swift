@@ -693,7 +693,7 @@ struct SettingsView: View {
         Form {
             Section {
                 Toggle("Keep a local usage journal", isOn: $journal)
-                    .help("Searches, chips you remove and items you open are noted in Downloads/Crate/usage. Scheduled maintenance reads it to make small improvements, delivered as one-click updates.")
+                    .help("Searches, chips you remove and items you open are noted in iCloud Drive/Claude/Apps/Crate/usage, one file per Mac. Scheduled maintenance reads it to make small improvements, delivered as one-click updates.")
             } header: { Text("Usage Journal") } footer: {
                 foot("Helps the scheduled tune-ups improve Crate.")
             }
