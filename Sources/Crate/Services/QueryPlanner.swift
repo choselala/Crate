@@ -67,12 +67,22 @@ struct QueryPlanner {
             // If the model returned nothing searchable, keep the rule-based reading.
             if p.keywords.isEmpty && p.creators.isEmpty && p.phrases.isEmpty { rules.source = "rules"; return rules }
             if p.kinds.isEmpty { p.kinds = rules.kinds }
-            p.fullText = draft.searchInsideText && (p.kinds.isEmpty || p.kinds.contains(.texts))
+            p.fullText = draft.searchInsideText && Self.wantsInsideText(text, kinds: p.kinds)
                 && (!p.wantsPeriodical || text.contains("\""))
             return p
         } catch {
             return rules
         }
+    }
+
+    /// Searching inside books only when the request asks for it: books named as the kind, or words such as
+    /// "mentions" or "passage". A quoted title alone is an exact title, not a passage;
+    /// the usage journal showed "Inside the text" being removed by hand most times it appeared on its own.
+    static func wantsInsideText(_ text: String, kinds: [MediaKind]) -> Bool {
+        if kinds.contains(.texts) { return true }
+        guard kinds.isEmpty else { return false }
+        let cue = "\\b(inside|within|mentions?|mentioning|passages?|quotes?|quotation|containing|contains|sentence|full[- ]text|the words?)\\b"
+        return text.lowercased().range(of: cue, options: .regularExpression) != nil
     }
 
     /// Words that say what kind of thing, not what it's about; the kind chips already cover them.
@@ -178,7 +188,7 @@ struct QueryPlanner {
             p.kinds.append(kind)
         }
         p.soundboardOnly = lower.contains("soundboard") || lower.range(of: "\\bsbd\\b", options: .regularExpression) != nil
-        p.fullText = !quoted.isEmpty && (p.kinds.isEmpty || p.kinds.contains(.texts))
+        p.fullText = !quoted.isEmpty && wantsInsideText(text, kinds: p.kinds)
 
         let allKindWords = Set(kindWords.flatMap { $0.1 })
         let cleaned = lower

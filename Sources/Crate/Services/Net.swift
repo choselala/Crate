@@ -12,7 +12,7 @@ enum Net {
     private static let rates: [String: Double] = [
         "archive.org": 8, "be-api.us.archive.org": 2, "iiif.archive.org": 10,
         "api.themoviedb.org": 15, "www.omdbapi.com": 5, "api.tavily.com": 1,
-        "query.wikidata.org": 2, "www.wikidata.org": 3, "musicbrainz.org": 1,
+        "query.wikidata.org": 1.3, "www.wikidata.org": 3, "musicbrainz.org": 0.67,
         "openlibrary.org": 3, "api.setlist.fm": 1.5, "api.github.com": 1,
     ]
 
